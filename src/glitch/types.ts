@@ -1,4 +1,8 @@
+import type { DecodeStyleId } from "./styles.ts";
+
 export type GlitchDecodeOptions = {
+  /** Named preset. Cyberpunk glitch is the default. */
+  style?: DecodeStyleId;
   /** Milliseconds between revealing the next character. Default 16. */
   charIntervalMs?: number;
   /** How many leading characters stay in the scramble. Default 8. */

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { CHARSET_PARTS, MIXED_CHARSET, unionCharsets } from "./charsets.ts";
 import {
   buildFrame,
   countChars,
@@ -6,9 +7,11 @@ import {
   liveScrambleWidth,
   parsePieces,
   slideCells,
+  stepSlices,
   toPlainText,
   type Cell,
 } from "./engine.ts";
+import { CYBERPUNK_PALETTE, DECODE_STYLES } from "./styles.ts";
 
 const coffee = "Hi {{☕|roastlog.co|#1f8f4e}} there";
 const pieces = parsePieces(coffee);
@@ -92,5 +95,37 @@ const joined = split
   .join("");
 assert.equal(joined, "def g");
 assert.equal(split.filter((segment) => segment.type === "scramble").length, 2);
+
+for (const part of CHARSET_PARTS) {
+  for (const ch of part.value) {
+    assert.ok(MIXED_CHARSET.includes(ch), `${part.id} ${ch} missing from Mixed`);
+  }
+}
+assert.equal(MIXED_CHARSET, unionCharsets(CHARSET_PARTS.map((part) => part.value)));
+assert.ok(MIXED_CHARSET.includes("█"));
+assert.ok(MIXED_CHARSET.includes("A"));
+assert.ok(MIXED_CHARSET.includes("0"));
+assert.ok(MIXED_CHARSET.includes("&"));
+
+for (const color of CYBERPUNK_PALETTE) {
+  const red = Number.parseInt(color.slice(1, 3), 16);
+  const green = Number.parseInt(color.slice(3, 5), 16);
+  const blue = Number.parseInt(color.slice(5, 7), 16);
+  const yellow = red > 180 && green > 180 && blue < 140;
+  const pink = red > 160 && blue > 80 && green < 130;
+  assert.equal(yellow || pink, false, color);
+}
+assert.equal(DECODE_STYLES.cyberpunk.palette, CYBERPUNK_PALETTE);
+assert.ok(DECODE_STYLES.classic.palette.includes("#ff4ec8"));
+assert.ok(DECODE_STYLES.classic.palette.includes("#e4ff3a"));
+
+const bars = stepSlices([], 12, CYBERPUNK_PALETTE);
+assert.ok(bars.length >= 1);
+for (const bar of bars) {
+  assert.ok(bar.start >= 0);
+  assert.ok(bar.span >= 2);
+  assert.ok(bar.start + bar.span <= 12);
+  assert.ok(CYBERPUNK_PALETTE.includes(bar.color as (typeof CYBERPUNK_PALETTE)[number]));
+}
 
 console.log("engine checks passed");

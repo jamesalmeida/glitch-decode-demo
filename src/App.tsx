@@ -3,13 +3,16 @@ import { ChatCard } from "./demo/ChatCard.tsx";
 import { Controls, type DecodeSettings } from "./demo/Controls.tsx";
 import { SendIcon } from "./demo/icons.tsx";
 import { COFFEE_PROMPT, SAMPLE_PROMPTS, pickReply } from "./demo/replies.ts";
-import { DEFAULT_CHARSET } from "./glitch/engine.ts";
+import { DECODE_STYLES, type DecodeStyleId } from "./glitch/styles.ts";
+
+const CYBER = DECODE_STYLES.cyberpunk;
 
 const INITIAL_SETTINGS: DecodeSettings = {
+  style: CYBER.id,
   speed: 1,
-  scrambleWidth: 8,
-  glow: 0.85,
-  charset: DEFAULT_CHARSET,
+  scrambleWidth: CYBER.scrambleWidth,
+  glow: CYBER.glow,
+  charset: CYBER.charset,
 };
 
 export default function App() {
@@ -30,6 +33,18 @@ export default function App() {
   }, []);
 
   const replay = useCallback(() => {
+    setRunId((id) => id + 1);
+  }, []);
+
+  const chooseStyle = useCallback((style: DecodeStyleId) => {
+    const preset = DECODE_STYLES[style];
+    setSettings((current) => ({
+      ...current,
+      style,
+      charset: preset.charset,
+      scrambleWidth: preset.scrambleWidth,
+      glow: preset.glow,
+    }));
     setRunId((id) => id + 1);
   }, []);
 
@@ -58,6 +73,7 @@ export default function App() {
           prompt={prompt}
           reply={reply}
           runId={runId}
+          style={settings.style}
           speed={settings.speed}
           scrambleWidth={settings.scrambleWidth}
           glow={settings.glow}
@@ -96,7 +112,7 @@ export default function App() {
             </button>
           ))}
         </div>
-        <Controls settings={settings} onChange={setSettings} onReplay={replay} />
+        <Controls settings={settings} onChange={setSettings} onStyle={chooseStyle} onReplay={replay} />
         <p className="footnote">Simulated token stream. No API key, no model calls.</p>
       </div>
     </div>

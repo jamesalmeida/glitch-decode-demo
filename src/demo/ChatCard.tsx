@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { GlitchDecodeText } from "../glitch/GlitchDecodeText.tsx";
 import { toPlainText } from "../glitch/engine.ts";
+import type { DecodeStyleId } from "../glitch/styles.ts";
 import { ChevronIcon, CopyIcon, FollowIcon, RefreshIcon, ThumbIcon } from "./icons.tsx";
 import type { DemoReply } from "./replies.ts";
 import { useSimulatedStream } from "./useSimulatedStream.ts";
@@ -11,6 +12,7 @@ type ChatCardProps = {
   prompt: string;
   reply: DemoReply;
   runId: number;
+  style: DecodeStyleId;
   speed: number;
   scrambleWidth: number;
   glow: number;
@@ -173,6 +175,7 @@ export function ChatCard({
   prompt,
   reply,
   runId,
+  style,
   speed,
   scrambleWidth,
   glow,
@@ -198,6 +201,7 @@ export function ChatCard({
       <GlitchDecodeText
         key={runId}
         text={stream.text}
+        style={style}
         streamComplete={stream.done}
         resetKey={runId}
         charIntervalMs={charIntervalMs}

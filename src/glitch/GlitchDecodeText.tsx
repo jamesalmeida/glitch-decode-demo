@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import type { GlitchSegment } from "./engine.ts";
+import type { GlitchSegment, GlitchSlice } from "./engine.ts";
 import "./glitch.css";
+import type { DecodeStyleId } from "./styles.ts";
 import type { GlitchDecodeOptions } from "./types.ts";
 import { useGlitchDecode } from "./useGlitchDecode.ts";
 
 export type GlitchDecodeTextProps = GlitchDecodeOptions & {
   /** Append-only streaming string. Chips use `{{emoji|label|#hex}}`. */
   text: string;
+  /** Named preset. Defaults to Cyberpunk glitch. */
+  style?: DecodeStyleId;
   /** 0–1 bloom strength on the scramble zone. Default 0.85. */
   glow?: number;
   className?: string;
@@ -47,6 +50,53 @@ function visibleScrambleCount(segments: GlitchSegment[]): number {
   return count;
 }
 
+type PlacedSlice = {
+  id: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  color: string;
+  opacity: number;
+  hatch: boolean;
+};
+
+function placeSlices(segments: GlitchSegment[], boxes: Box[], slices: GlitchSlice[]): PlacedSlice[] {
+  if (slices.length === 0 || boxes.length === 0) return [];
+  const byGlobal: Array<Box | undefined> = [];
+  for (const segment of segments) {
+    if (segment.type !== "scramble") continue;
+    for (let index = 0; index < segment.text.length; index += 1) {
+      byGlobal.push(boxes.find((box) => box.id === segment.id && box.index === index));
+    }
+  }
+  const placed: PlacedSlice[] = [];
+  for (const slice of slices) {
+    const covered: Box[] = [];
+    const end = Math.min(byGlobal.length, slice.start + slice.span);
+    for (let index = Math.max(0, slice.start); index < end; index += 1) {
+      const box = byGlobal[index];
+      if (box) covered.push(box);
+    }
+    if (covered.length === 0) continue;
+    const left = Math.min(...covered.map((box) => box.left));
+    const right = Math.max(...covered.map((box) => box.left + box.width));
+    const lineTop = Math.min(...covered.map((box) => box.top));
+    const lineHeight = Math.max(...covered.map((box) => box.height));
+    placed.push({
+      id: slice.id,
+      left: left + slice.offsetX,
+      top: lineTop + lineHeight * slice.top,
+      width: Math.max(6, right - left),
+      height: Math.max(3, lineHeight * slice.height),
+      color: slice.color,
+      opacity: slice.opacity,
+      hatch: slice.hatch,
+    });
+  }
+  return placed;
+}
+
 function boxesEqual(a: Box[], b: Box[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -64,6 +114,7 @@ function boxesEqual(a: Box[], b: Box[]): boolean {
 
 export function GlitchDecodeText({
   text,
+  style: decodeStyle = "cyberpunk",
   glow = 0.85,
   className,
   onSettled,
@@ -76,7 +127,8 @@ export function GlitchDecodeText({
   streamComplete,
   resetKey,
 }: GlitchDecodeTextProps) {
-  const { segments, settled, settledText } = useGlitchDecode(text, {
+  const { segments, slices, settled, settledText } = useGlitchDecode(text, {
+    style: decodeStyle,
     charIntervalMs,
     scrambleWidth,
     scrambleIntervalMs,
@@ -165,15 +217,18 @@ export function GlitchDecodeText({
     ? `glitch-decode ${className}${measured ? " is-measured" : ""}`
     : `glitch-decode${measured ? " is-measured" : ""}`;
 
-  const style = {
+  const cssVars = {
     "--glitch-glow": glowAmount,
     "--glow-pct": `${Math.round(glowAmount * 78)}%`,
   } as CSSProperties;
 
+  const sliceBoxes = placeSlices(segments, boxes, slices);
+
   return (
     <div
       className={rootClass}
-      style={style}
+      style={cssVars}
+      data-style={decodeStyle}
       data-glow={glowAmount < 0.04 ? "off" : "on"}
       data-settled={settled ? "true" : "false"}
       aria-busy={settled ? undefined : true}
@@ -218,26 +273,44 @@ export function GlitchDecodeText({
             const cell = segment.cells[box.index];
             if (!cell || cell.glyph === " " || cell.glyph === "\n") return null;
             const hot = cell.highlight !== null;
+            const soft = (cell.blur ?? 0) > 0;
             const bleed = hot ? 1.5 : 0;
-            const inset = box.height * 0.14;
+            const inset = soft ? 0 : box.height * 0.14;
             return (
               <span
                 key={`${box.id}-${box.index}`}
-                className={hot ? "glitch-cell is-hot" : "glitch-cell"}
+                className={hot ? "glitch-cell is-hot" : soft ? "glitch-cell is-soft" : "glitch-cell"}
                 style={{
                   left: box.left - bleed,
                   top: box.top + inset,
                   width: box.width + bleed * 2,
                   height: Math.max(1, box.height - inset * 2),
-                  color: cell.highlight?.fg ?? cell.tint ?? "#f4f4f2",
+                  color: cell.highlight?.fg ?? cell.tint ?? "#e6e6e4",
                   background: cell.highlight?.bg ?? "transparent",
-                  ["--cell-bg" as string]: cell.highlight?.bg ?? cell.tint ?? "#fff6c2",
+                  opacity: cell.opacity ?? 1,
+                  filter: soft ? `blur(${cell.blur}px)` : undefined,
+                  ["--cell-bg" as string]: cell.highlight?.bg ?? cell.tint ?? "#7ec8d2",
                 }}
               >
                 {cell.glyph}
               </span>
             );
           })}
+          {sliceBoxes.map((slice) => (
+            <span
+              key={`slice-${slice.id}`}
+              className={slice.hatch ? "glitch-slice is-hatch" : "glitch-slice"}
+              style={{
+                left: slice.left,
+                top: slice.top,
+                width: slice.width,
+                height: slice.height,
+                backgroundColor: slice.color,
+                opacity: slice.opacity,
+                ["--slice" as string]: slice.color,
+              }}
+            />
+          ))}
         </div>
       </div>
     </div>

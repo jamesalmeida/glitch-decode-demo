@@ -1,4 +1,6 @@
-export const DEFAULT_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&@</#=%*+$^~";
+import { MIXED_CHARSET } from "./charsets.ts";
+
+export const DEFAULT_CHARSET = MIXED_CHARSET;
 export const DEFAULT_CHAR_INTERVAL_MS = 16;
 export const DEFAULT_SCRAMBLE_WIDTH = 8;
 export const DEFAULT_SCRAMBLE_INTERVAL_MS = 40;
@@ -11,6 +13,32 @@ export type Cell = {
   glyph: string;
   highlight: Highlight | null;
   tint: string | null;
+  /** Soft-blur styles only. */
+  blur?: number;
+  opacity?: number;
+};
+
+export type GlitchSlice = {
+  id: number;
+  start: number;
+  span: number;
+  color: string;
+  /** 0–1 from the top of the line box. */
+  top: number;
+  /** 0–1 of the line box height. */
+  height: number;
+  offsetX: number;
+  opacity: number;
+  hatch: boolean;
+  life: number;
+};
+
+export type RollLook = {
+  highlights: Highlight[];
+  tints: string[];
+  realBias: number;
+  leadingHot: number;
+  leadingBlock: boolean;
 };
 
 export type CharPiece = { kind: "char"; ch: string };
@@ -40,6 +68,14 @@ const HIGHLIGHTS: Highlight[] = [
 
 const TINTS = ["#e9ff6a", "#ff8adf", "#ffffff", "#b8ff7a"];
 const BLOCKS = "█▓▒░";
+
+export const CLASSIC_LOOK: RollLook = {
+  highlights: HIGHLIGHTS,
+  tints: TINTS,
+  realBias: 0.34,
+  leadingHot: 0.62,
+  leadingBlock: true,
+};
 
 function chipPattern(): RegExp {
   return /\{\{([^|{}]+)\|([^|{}]+)(?:\|([^}{}]+))?\}\}/g;
@@ -237,52 +273,174 @@ function isGap(ch: string): boolean {
   return ch === " " || ch === "\n" || ch === "\t";
 }
 
-function rollOne(real: string, charset: string, chance: number, leading: boolean): Cell {
+function rollOne(
+  real: string,
+  charset: string,
+  chance: number,
+  leading: boolean,
+  look: RollLook,
+): Cell {
   if (isGap(real)) return { real, glyph: real, highlight: null, tint: null };
   const alphabet = charset.length > 0 ? charset : DEFAULT_CHARSET;
-  const showReal = Math.random() < (leading ? 0.12 : 0.34);
-  let glyph = showReal
-    ? real
-    : alphabet.charAt(Math.floor(Math.random() * alphabet.length));
-  if (leading && !showReal && Math.random() < 0.35) {
+  const showReal = Math.random() < (leading ? Math.min(0.14, look.realBias) : look.realBias);
+  let glyph = showReal ? real : alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+  if (leading && look.leadingBlock && !showReal && Math.random() < 0.35) {
     glyph = BLOCKS.charAt(Math.floor(Math.random() * BLOCKS.length));
   }
-  const hot = Math.random() < (leading ? Math.max(chance, 0.62) : chance);
-  if (hot) {
-    const highlight = HIGHLIGHTS[Math.floor(Math.random() * HIGHLIGHTS.length)] ?? HIGHLIGHTS[0];
+  const hot = Math.random() < (leading ? Math.max(chance, look.leadingHot) : chance);
+  if (hot && look.highlights.length > 0) {
+    const highlight = look.highlights[Math.floor(Math.random() * look.highlights.length)] ?? look.highlights[0];
     return { real, glyph, highlight, tint: null };
   }
   const tint =
-    Math.random() < 0.3 ? (TINTS[Math.floor(Math.random() * TINTS.length)] ?? null) : null;
+    look.tints.length > 0 && Math.random() < 0.22
+      ? (look.tints[Math.floor(Math.random() * look.tints.length)] ?? null)
+      : null;
   return { real, glyph, highlight: null, tint };
 }
 
-export function rollCells(chars: string[], charset: string, chance: number): Cell[] {
-  return chars.map((real, index) => rollOne(real, charset, chance, index === chars.length - 1));
+export function rollCells(
+  chars: string[],
+  charset: string,
+  chance: number,
+  look: RollLook = CLASSIC_LOOK,
+): Cell[] {
+  return chars.map((real, index) => rollOne(real, charset, chance, index === chars.length - 1, look));
+}
+
+export function softCells(chars: string[]): Cell[] {
+  const last = Math.max(1, chars.length - 1);
+  return chars.map((real, index) => {
+    const lead = index / last;
+    return {
+      real,
+      glyph: real,
+      highlight: null,
+      tint: null,
+      blur: 0.4 + lead * 6.5,
+      opacity: 0.4 + (1 - lead) * 0.6,
+    };
+  });
+}
+
+export function plainCells(chars: string[]): Cell[] {
+  return chars.map((real) => ({ real, glyph: real, highlight: null, tint: null }));
 }
 
 /** Keep glyphs that are still inside the window; roll only the new edge. */
+export function windowShift(prevReals: string, nextReals: string): number {
+  let shift = 0;
+  while (shift < prevReals.length && !nextReals.startsWith(prevReals.slice(shift))) {
+    shift += 1;
+  }
+  return shift;
+}
+
 export function slideCells(
   prev: Cell[],
   chars: string[],
   charset: string,
   chance: number,
   force: boolean,
+  look: RollLook = CLASSIC_LOOK,
 ): Cell[] {
-  if (force || prev.length === 0) return rollCells(chars, charset, chance);
+  if (force || prev.length === 0) return rollCells(chars, charset, chance, look);
   const prevReals = prev.map((cell) => cell.real).join("");
   const nextReals = chars.join("");
   if (prevReals === nextReals) return prev;
-  let shift = 0;
-  while (shift < prevReals.length && !nextReals.startsWith(prevReals.slice(shift))) {
-    shift += 1;
-  }
+  const shift = windowShift(prevReals, nextReals);
   const kept = prev.slice(shift);
   return chars.map((real, index) => {
     const existing = kept[index];
     if (existing && existing.real === real) return existing;
-    return rollOne(real, charset, chance, index === chars.length - 1);
+    return rollOne(real, charset, chance, index === chars.length - 1, look);
   });
+}
+
+export function shiftSlices(slices: GlitchSlice[], shift: number, length: number): GlitchSlice[] {
+  if (length <= 0) return [];
+  if (shift === 0) {
+    return slices
+      .filter((slice) => slice.start < length)
+      .map((slice) => ({ ...slice, span: Math.min(slice.span, length - slice.start) }))
+      .filter((slice) => slice.span > 0);
+  }
+  return slices
+    .map((slice) => ({ ...slice, start: slice.start - shift }))
+    .filter((slice) => slice.start < length && slice.start + slice.span > 0)
+    .map((slice) => {
+      const start = Math.max(0, slice.start);
+      const end = Math.min(length, slice.start + slice.span);
+      return { ...slice, start, span: end - start };
+    })
+    .filter((slice) => slice.span > 0);
+}
+
+let sliceSerial = 1;
+
+function spawnSlice(length: number, colors: readonly string[]): GlitchSlice {
+  const maxSpan = Math.min(length, 10);
+  const span = Math.min(
+    maxSpan,
+    (Math.random() < 0.4 ? 6 : 4) + Math.floor(Math.random() * Math.max(1, maxSpan - 3)),
+  );
+  const leadStart = Math.max(0, length - span);
+  const start = Math.random() < 0.8 ? leadStart : Math.max(0, leadStart - Math.floor(Math.random() * 2));
+  const color = colors[Math.floor(Math.random() * colors.length)] ?? "#8a8a90";
+  const roll = Math.random();
+  const thin = roll < 0.3;
+  const tall = roll > 0.84;
+  return {
+    id: sliceSerial++,
+    start,
+    span: Math.min(span, length - start),
+    color,
+    top: thin ? 0.56 + Math.random() * 0.1 : tall ? 0.08 : 0.18 + Math.random() * 0.16,
+    height: thin ? 0.14 + Math.random() * 0.08 : tall ? 0.64 + Math.random() * 0.14 : 0.3 + Math.random() * 0.2,
+    offsetX: Math.round((Math.random() - 0.35) * 10),
+    opacity: 0.8 + Math.random() * 0.2,
+    hatch: Math.random() < 0.4,
+    life: 2 + Math.floor(Math.random() * 2),
+  };
+}
+
+/** Age horizontal bars and keep one or two alive across the scramble window. */
+export function stepSlices(
+  prev: GlitchSlice[],
+  length: number,
+  colors: readonly string[],
+): GlitchSlice[] {
+  if (length < 2 || colors.length === 0) return [];
+  const aged = prev
+    .map((slice) => ({
+      ...slice,
+      life: slice.life - 1,
+      offsetX: slice.offsetX + (Math.random() < 0.5 ? -2 : 3),
+      span: Math.min(slice.span, Math.max(0, length - slice.start)),
+    }))
+    .filter((slice) => slice.life > 0 && slice.span >= 2 && slice.start >= 0 && slice.start < length);
+  const target = length < 5 ? 1 : 2;
+  while (aged.length < target) {
+    const born = spawnSlice(length, colors);
+    if (born.span < 2) break;
+    aged.push(born);
+  }
+  return aged.slice(0, 3);
+}
+
+export function caretSlice(index: number, color: string): GlitchSlice {
+  return {
+    id: 0,
+    start: index,
+    span: 1,
+    color,
+    top: 0.12,
+    height: 0.76,
+    offsetX: 0,
+    opacity: 0.9,
+    hatch: false,
+    life: 1,
+  };
 }
 
 export function splitUnits(value: string): string[] {
