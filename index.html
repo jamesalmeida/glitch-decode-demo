@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="A streaming glitch-decode text effect for AI chat replies. Simulated tokens, no API key."
+    />
+    <title>Glitch decode</title>
+    <script>
+      try {
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          document.documentElement.classList.add("reduce-motion");
+        }
+      } catch {
+        /* ignore */
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
