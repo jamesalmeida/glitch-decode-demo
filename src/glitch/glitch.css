@@ -1,0 +1,102 @@
+.glitch-decode {
+  --glitch-glow: 0.85;
+  --glow-pct: 70%;
+  position: relative;
+  font-kerning: normal;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+.glitch-flow {
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.glitch-pending {
+  color: inherit;
+}
+
+.glitch-decode.is-measured .glitch-pending {
+  color: transparent;
+}
+
+.glitch-overlays {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.glitch-cell {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 3px;
+  line-height: 1;
+  white-space: pre;
+  color: #f4f4f2;
+  text-shadow:
+    0 0 calc(7px * var(--glitch-glow)) color-mix(in srgb, #fff6c2 var(--glow-pct), transparent),
+    0 0 calc(16px * var(--glitch-glow)) color-mix(in srgb, #ffffff var(--glow-pct), transparent);
+}
+
+.glitch-cell.is-hot {
+  z-index: 1;
+  box-shadow:
+    0 0 calc(8px * var(--glitch-glow)) var(--cell-bg),
+    0 0 calc(20px * var(--glitch-glow)) var(--cell-bg);
+  text-shadow:
+    0 0 calc(6px * var(--glitch-glow)) var(--cell-bg),
+    0 0 calc(14px * var(--glitch-glow)) var(--cell-bg);
+}
+
+.glitch-decode[data-glow="off"] .glitch-cell {
+  text-shadow: none;
+  box-shadow: none;
+}
+
+.glitch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  margin: 0 0.15em;
+  padding: 0.08em 0.5em 0.08em 0.18em;
+  border-radius: 0.45em;
+  background: #2c2c30;
+  color: #c8c8c8;
+  font-size: 0.86em;
+  line-height: 1.35;
+  vertical-align: -0.28em;
+  white-space: nowrap;
+}
+
+.glitch-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15em;
+  height: 1.15em;
+  border-radius: 0.28em;
+  font-size: 0.78em;
+  line-height: 1;
+}
+
+.glitch-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+html.reduce-motion .glitch-cell {
+  text-shadow: none;
+  box-shadow: none;
+}
