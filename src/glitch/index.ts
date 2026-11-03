@@ -10,4 +10,7 @@ export {
   DEFAULT_SCRAMBLE_WIDTH,
   toPlainText,
 } from "./engine.ts";
-export type { GlitchSegment } from "./engine.ts";
+export type { GlitchSegment, GlitchSlice } from "./engine.ts";
+export { CHARSET_PRESETS, MIXED_CHARSET, unionCharsets } from "./charsets.ts";
+export { DECODE_STYLES, DECODE_STYLE_ORDER, CYBERPUNK_PALETTE } from "./styles.ts";
+export type { DecodeStyleId, StylePreset } from "./styles.ts";

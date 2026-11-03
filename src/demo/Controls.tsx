@@ -1,13 +1,8 @@
-import { DEFAULT_CHARSET } from "../glitch/engine.ts";
-
-const PRESETS = [
-  { id: "mixed", label: "Mixed", value: DEFAULT_CHARSET },
-  { id: "symbols", label: "Symbols", value: "&@</#=%*+$^~" },
-  { id: "digits", label: "Digits", value: "0123456789" },
-  { id: "blocks", label: "Blocks", value: "█▓▒░#%=&@" },
-];
+import { CHARSET_PRESETS } from "../glitch/charsets.ts";
+import { DECODE_STYLE_ORDER, DECODE_STYLES, type DecodeStyleId } from "../glitch/styles.ts";
 
 export type DecodeSettings = {
+  style: DecodeStyleId;
   speed: number;
   scrambleWidth: number;
   glow: number;
@@ -17,13 +12,42 @@ export type DecodeSettings = {
 type ControlsProps = {
   settings: DecodeSettings;
   onChange: (settings: DecodeSettings) => void;
+  onStyle: (style: DecodeStyleId) => void;
   onReplay: () => void;
 };
 
-export function Controls({ settings, onChange, onReplay }: ControlsProps) {
+export function Controls({ settings, onChange, onStyle, onReplay }: ControlsProps) {
   const ms = Math.round(16 / Math.max(0.25, settings.speed));
+  const mode = DECODE_STYLES[settings.style].mode;
+  const charsetMatters = mode === "bars" || mode === "glyphs";
   return (
-    <section className="controls" aria-label="Effect controls">
+    <section className={charsetMatters ? "controls" : "controls is-quiet"} aria-label="Effect controls">
+      <div className="control control-span">
+        <span className="control-label" id="style-label">
+          Style
+        </span>
+        <div className="style-switch" role="group" aria-labelledby="style-label">
+          {DECODE_STYLE_ORDER.map((id) => {
+            const preset = DECODE_STYLES[id];
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className="style-btn"
+                aria-pressed={settings.style === preset.id}
+                onClick={() => onStyle(preset.id)}
+              >
+                <span>{preset.label}</span>
+                <span className="swatches" aria-hidden="true">
+                  {preset.palette.map((color) => (
+                    <span key={color} className="swatch" style={{ backgroundColor: color }} />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <label className="control">
         <span className="control-label">
           Speed <span className="control-value">{settings.speed.toFixed(2)}× · {ms} ms</span>
@@ -73,15 +97,17 @@ export function Controls({ settings, onChange, onReplay }: ControlsProps) {
           value={settings.charset}
           spellCheck={false}
           autoCapitalize="off"
+          disabled={!charsetMatters}
           onChange={(event) => onChange({ ...settings, charset: event.target.value })}
         />
         <div className="presets">
-          {PRESETS.map((preset) => (
+          {CHARSET_PRESETS.map((preset) => (
             <button
               key={preset.id}
               type="button"
               className="preset"
               aria-pressed={settings.charset === preset.value}
+              disabled={!charsetMatters}
               onClick={() => onChange({ ...settings, charset: preset.value })}
             >
               {preset.label}

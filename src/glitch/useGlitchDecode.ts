@@ -3,26 +3,32 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_CHAR_INTERVAL_MS,
-  DEFAULT_CHARSET,
-  DEFAULT_HIGHLIGHT_CHANCE,
   DEFAULT_SCRAMBLE_INTERVAL_MS,
-  DEFAULT_SCRAMBLE_WIDTH,
   buildFrame,
+  caretSlice,
   countChars,
   isSettled,
   parsePieces,
+  plainCells,
   sanitizeCharset,
   scrambleSlice,
+  shiftSlices,
   slideCells,
+  softCells,
   splitUnits,
+  stepSlices,
   toPlainText,
+  windowShift,
   type Cell,
   type GlitchSegment,
+  type GlitchSlice,
 } from "./engine.ts";
+import { DECODE_STYLES, lookFor, type DecodeStyleId } from "./styles.ts";
 import type { GlitchDecodeOptions } from "./types.ts";
 
 export type GlitchDecodeState = {
   segments: GlitchSegment[];
+  slices: GlitchSlice[];
   /** True once the scramble has cleared after the stream finishes. */
   settled: boolean;
   /** Source with chip markers replaced by their labels. */
@@ -35,6 +41,7 @@ type Snapshot = {
   resetKey: string | number;
   cursor: number;
   cells: Cell[];
+  slices: GlitchSlice[];
 };
 
 function useSystemReducedMotion(): boolean {
@@ -77,41 +84,48 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
   const resetKey = options.resetKey ?? 0;
   const pieces = useMemo(() => parsePieces(text), [text]);
   const piecesRef = useRef(pieces);
+  const style: DecodeStyleId = options.style ?? "cyberpunk";
+  const preset = DECODE_STYLES[style];
   const optionsRef = useRef({
     charIntervalMs: options.charIntervalMs ?? DEFAULT_CHAR_INTERVAL_MS,
-    scrambleWidth: options.scrambleWidth ?? DEFAULT_SCRAMBLE_WIDTH,
+    scrambleWidth: options.scrambleWidth ?? preset.scrambleWidth,
     scrambleIntervalMs: options.scrambleIntervalMs ?? DEFAULT_SCRAMBLE_INTERVAL_MS,
-    charset: sanitizeCharset(options.charset ?? DEFAULT_CHARSET),
-    highlightChance: options.highlightChance ?? DEFAULT_HIGHLIGHT_CHANCE,
+    charset: sanitizeCharset(options.charset ?? preset.charset),
+    highlightChance: options.highlightChance ?? preset.highlightChance,
     streamComplete: options.streamComplete ?? false,
     reducedMotion,
+    style,
   });
 
   useLayoutEffect(() => {
+    const active = DECODE_STYLES[options.style ?? "cyberpunk"];
     piecesRef.current = pieces;
     optionsRef.current = {
       charIntervalMs: options.charIntervalMs ?? DEFAULT_CHAR_INTERVAL_MS,
-      scrambleWidth: options.scrambleWidth ?? DEFAULT_SCRAMBLE_WIDTH,
+      scrambleWidth: options.scrambleWidth ?? active.scrambleWidth,
       scrambleIntervalMs: options.scrambleIntervalMs ?? DEFAULT_SCRAMBLE_INTERVAL_MS,
-      charset: sanitizeCharset(options.charset ?? DEFAULT_CHARSET),
-      highlightChance: options.highlightChance ?? DEFAULT_HIGHLIGHT_CHANCE,
+      charset: sanitizeCharset(options.charset ?? active.charset),
+      highlightChance: options.highlightChance ?? active.highlightChance,
       streamComplete: options.streamComplete ?? false,
       reducedMotion,
+      style: active.id,
     };
   });
 
   const cursorRef = useRef(0);
   const cellsRef = useRef<Cell[]>([]);
-  const [snapshot, setSnapshot] = useState<Snapshot>({ resetKey, cursor: 0, cells: [] });
+  const slicesRef = useRef<GlitchSlice[]>([]);
+  const [snapshot, setSnapshot] = useState<Snapshot>({ resetKey, cursor: 0, cells: [], slices: [] });
 
   if (snapshot.resetKey !== resetKey) {
-    setSnapshot({ resetKey, cursor: 0, cells: [] });
+    setSnapshot({ resetKey, cursor: 0, cells: [], slices: [] });
   }
 
   useEffect(() => {
     const signal = { stop: false };
     cursorRef.current = 0;
     cellsRef.current = [];
+    slicesRef.current = [];
 
     const clock = { last: performance.now(), revealAcc: 0, rollAcc: 0, frame: 0 };
 
@@ -151,24 +165,51 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
       const forceRoll = clock.rollAcc >= rollEvery;
       if (forceRoll) clock.rollAcc = 0;
 
+      const active = DECODE_STYLES[current.style];
+      const look = lookFor(active);
       let cells = cellsRef.current;
-      if (!current.reducedMotion && (cursorChanged || forceRoll)) {
+      let slices = slicesRef.current;
+      if (current.reducedMotion) {
+        if (cells.length > 0) cells = [];
+        if (slices.length > 0) slices = [];
+      } else if (cursorChanged || forceRoll) {
         const chars = splitUnits(scrambleSlice(source, cursor, width, current.streamComplete));
-        cells =
-          chars.length === 0
-            ? []
-            : slideCells(cellsRef.current, chars, current.charset, current.highlightChance, forceRoll);
-      } else if (current.reducedMotion && cells.length > 0) {
-        cells = [];
+        const prevReals = cellsRef.current.map((cell) => cell.real).join("");
+        const shift = windowShift(prevReals, chars.join(""));
+        if (active.mode === "soft") {
+          cells = softCells(chars);
+          slices = [];
+        } else if (active.mode === "typewriter") {
+          cells = plainCells(chars);
+          const caret = active.palette[active.palette.length - 1] ?? "#5c5c60";
+          slices = chars.length > 0 ? [caretSlice(chars.length - 1, caret)] : [];
+        } else {
+          cells =
+            chars.length === 0
+              ? []
+              : slideCells(cellsRef.current, chars, current.charset, current.highlightChance, forceRoll, look);
+          if (active.mode === "bars") {
+            const shifted = shiftSlices(slicesRef.current, shift, chars.length);
+            slices =
+              chars.length === 0
+                ? []
+                : forceRoll || shifted.length === 0
+                  ? stepSlices(shifted, chars.length, active.palette)
+                  : shifted;
+          } else {
+            slices = [];
+          }
+        }
       }
 
-      if (cursorChanged || cells !== cellsRef.current) {
+      if (cursorChanged || cells !== cellsRef.current || slices !== slicesRef.current) {
         cursorRef.current = cursor;
         cellsRef.current = cells;
+        slicesRef.current = slices;
         const key = resetKey;
         setSnapshot((prev) => {
           if (signal.stop || prev.resetKey !== key) return prev;
-          return { resetKey: key, cursor, cells };
+          return { resetKey: key, cursor, cells, slices };
         });
       }
 
@@ -182,7 +223,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
     };
   }, [resetKey]);
 
-  const width = options.scrambleWidth ?? DEFAULT_SCRAMBLE_WIDTH;
+  const width = options.scrambleWidth ?? preset.scrambleWidth;
   const streamComplete = options.streamComplete ?? false;
   const segments = useMemo(
     () =>
@@ -208,6 +249,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
 
   return {
     segments,
+    slices: reducedMotion ? [] : snapshot.slices,
     settled,
     plainText,
     settledText: settled ? plainText : settledPlain(segments),

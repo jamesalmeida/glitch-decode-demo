@@ -30,10 +30,11 @@ The coffee prompt plays on load. Type your own question and send it — replies 
 
 Controls under the card:
 
+- **Style** switches the decode preset and replays. Cyberpunk glitch is the default: a short scramble plus horizontal bars that cover several characters, in dark gray, medium gray, darker blue, and cyan. Scramble (classic) is the earlier bright per-character version. Terminal, Soft blur, and Typewriter are the other presets. Each button shows that style's palette as separate color squares, read from the same list the effect paints with.
 - **Speed** changes how fast characters settle and how fast the fake tokens arrive.
 - **Scramble** is the width of the glowing edge.
 - **Glow** is the bloom on that edge only.
-- **Character set** is the glyph alphabet. Presets included.
+- **Character set** is the glyph alphabet. Mixed is the union of Letters, Digits, Symbols, and Blocks.
 - **Replay** (beside the title, and again under the controls) runs the same answer again. The refresh icon on the card cycles to another take when one exists.
 
 `prefers-reduced-motion: reduce` skips the scramble and shows the text plainly.
@@ -47,11 +48,12 @@ import { GlitchDecodeText, useGlitchDecode } from "./glitch";
 
 <GlitchDecodeText
   text={streamedText}
+  style="cyberpunk"
   streamComplete={done}
   resetKey={messageId}
-  scrambleWidth={8}
+  scrambleWidth={9}
   charIntervalMs={16}
-  glow={0.85}
+  glow={0.8}
   onSettled={() => setShowActions(true)}
 />
 ```
