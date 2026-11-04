@@ -13,6 +13,8 @@ const INITIAL_SETTINGS: DecodeSettings = {
   scrambleWidth: CYBER.scrambleWidth,
   glow: CYBER.glow,
   charset: CYBER.charset,
+  lines: CYBER.lines,
+  splitGlitch: CYBER.splitGlitch,
 };
 
 export default function App() {
@@ -44,6 +46,8 @@ export default function App() {
       charset: preset.charset,
       scrambleWidth: preset.scrambleWidth,
       glow: preset.glow,
+      lines: preset.lines,
+      splitGlitch: preset.splitGlitch,
     }));
     setRunId((id) => id + 1);
   }, []);
@@ -78,6 +82,8 @@ export default function App() {
           scrambleWidth={settings.scrambleWidth}
           glow={settings.glow}
           charset={settings.charset}
+          lines={settings.lines}
+          splitGlitch={settings.splitGlitch}
           onRegenerate={regenerate}
           onFollowUp={send}
         />

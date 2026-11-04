@@ -30,7 +30,7 @@ The coffee prompt plays on load. Type your own question and send it — replies 
 
 Controls under the card:
 
-- **Style** switches the decode preset and replays. Cyberpunk glitch is the default: a short scramble plus horizontal bars that cover several characters, in dark gray, medium gray, darker blue, and cyan. Scramble (classic) is the earlier bright per-character version. Terminal, Soft blur, and Typewriter are the other presets. Each button shows that style's palette as separate color squares, read from the same list the effect paints with.
+- **Style** switches the decode preset and replays. Cyberpunk glitch is the default. Thin lines flicker across the scramble in dark gray, medium gray, darker blue, and cyan. Split line occasionally cuts a streaming line in half and nudges the top half sideways, then snaps it back. Both are on for Cyberpunk and off when the system asks for reduced motion. Scramble (classic) keeps the bright per-character version. Terminal, Soft blur, and Typewriter are the other presets. Each button shows that style's palette as separate color squares.
 - **Speed** changes how fast characters settle and how fast the fake tokens arrive.
 - **Scramble** is the width of the glowing edge.
 - **Glow** is the bloom on that edge only.

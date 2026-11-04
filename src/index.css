@@ -362,6 +362,30 @@ button:disabled {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 
+.control.toggles {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.toggle {
+  width: auto;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: #c8c8c8;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.toggle[aria-pressed="true"] {
+  color: #f4f4f4;
+  border-color: rgba(126, 200, 210, 0.7);
+  background: rgba(126, 200, 210, 0.12);
+}
+
 .controls.is-quiet .charset,
 .controls.is-quiet .presets {
   opacity: 0.45;

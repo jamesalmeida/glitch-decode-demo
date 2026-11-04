@@ -17,6 +17,8 @@ type ChatCardProps = {
   scrambleWidth: number;
   glow: number;
   charset: string;
+  lines: boolean;
+  splitGlitch: boolean;
   onRegenerate: () => void;
   onFollowUp: (prompt: string) => void;
 };
@@ -180,6 +182,8 @@ export function ChatCard({
   scrambleWidth,
   glow,
   charset,
+  lines,
+  splitGlitch,
   onRegenerate,
   onFollowUp,
 }: ChatCardProps) {
@@ -208,6 +212,8 @@ export function ChatCard({
         scrambleWidth={scrambleWidth}
         glow={glow}
         charset={charset}
+        lines={lines}
+        splitGlitch={splitGlitch}
         className="reply"
         onSettled={() => setSettledRun(runId)}
       />

@@ -125,6 +125,7 @@ for (const bar of bars) {
   assert.ok(bar.start >= 0);
   assert.ok(bar.span >= 2);
   assert.ok(bar.start + bar.span <= 12);
+  assert.ok((bar.thickness ?? 0) >= 1 && (bar.thickness ?? 0) <= 3);
   assert.ok(CYBERPUNK_PALETTE.includes(bar.color as (typeof CYBERPUNK_PALETTE)[number]));
 }
 

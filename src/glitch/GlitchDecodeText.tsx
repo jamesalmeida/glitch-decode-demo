@@ -88,7 +88,7 @@ function placeSlices(segments: GlitchSegment[], boxes: Box[], slices: GlitchSlic
       left: left + slice.offsetX,
       top: lineTop + lineHeight * slice.top,
       width: Math.max(6, right - left),
-      height: Math.max(3, lineHeight * slice.height),
+      height: slice.thickness && slice.thickness > 0 ? slice.thickness : Math.max(3, lineHeight * slice.height),
       color: slice.color,
       opacity: slice.opacity,
       hatch: slice.hatch,
@@ -123,12 +123,15 @@ export function GlitchDecodeText({
   scrambleIntervalMs,
   charset,
   highlightChance,
+  lines,
+  splitGlitch,
   reducedMotion,
   streamComplete,
   resetKey,
 }: GlitchDecodeTextProps) {
-  const { segments, slices, settled, settledText } = useGlitchDecode(text, {
+  const { segments, slices, settled, settledText, reducedMotion: motionOff } = useGlitchDecode(text, {
     style: decodeStyle,
+    lines,
     charIntervalMs,
     scrambleWidth,
     scrambleIntervalMs,
@@ -139,6 +142,9 @@ export function GlitchDecodeText({
     resetKey,
   });
   const containerRef = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+  const splitOn = (splitGlitch ?? decodeStyle === "cyberpunk") && !motionOff;
+  const split = useLineSplit(containerRef, layerRef, splitOn && !settled);
   const scrambleRefs = useRef(new Map<number, HTMLSpanElement>());
   const [boxes, setBoxes] = useState<Box[]>([]);
   const key = layoutKey(segments);
@@ -237,35 +243,160 @@ export function GlitchDecodeText({
         {settled ? settledText : ""}
       </div>
       <div ref={containerRef} className="glitch-flow" aria-hidden={settled ? undefined : true}>
-        {segments.map((segment, index) => {
-          if (segment.type === "text") {
-            return <span key={`t-${index}`}>{segment.text}</span>;
-          }
-          if (segment.type === "chip") {
-            return (
-              <span key={`c-${index}-${segment.label}`} className="glitch-chip">
-                <span className="glitch-chip-icon" style={{ background: segment.color }} aria-hidden="true">
-                  {segment.emoji}
-                </span>
-                {segment.label}
-              </span>
-            );
-          }
-          return (
-            <span
-              key={`s-${segment.id}`}
-              className="glitch-pending"
-              ref={(node) => {
+        <div className="glitch-layer" ref={layerRef}>
+          {renderSegments(segments, scrambleRefs, false)}
+        </div>
+        {split ? (
+          <div
+            className="glitch-split"
+            style={{
+              clipPath: `inset(${split.top}px 0 ${split.bottom}px 0)`,
+              transform: `translateX(${split.shift}px)`,
+            }}
+          >
+            <div className="glitch-layer">{renderSegments(segments, scrambleRefs, true)}</div>
+            {renderPaint(segments, boxes, sliceBoxes, true)}
+          </div>
+        ) : null}
+        {renderPaint(segments, boxes, sliceBoxes, false)}
+      </div>
+    </div>
+  );
+}
+
+function renderSegments(
+  segments: GlitchSegment[],
+  scrambleRefs: { current: Map<number, HTMLSpanElement> },
+  mirror: boolean,
+) {
+  return segments.map((segment, index) => {
+    if (segment.type === "text") {
+      return <span key={`t-${index}`}>{segment.text}</span>;
+    }
+    if (segment.type === "chip") {
+      return (
+        <span key={`c-${index}-${segment.label}`} className="glitch-chip">
+          <span className="glitch-chip-icon" style={{ background: segment.color }} aria-hidden="true">
+            {segment.emoji}
+          </span>
+          {segment.label}
+        </span>
+      );
+    }
+    return (
+      <span
+        key={`s-${segment.id}`}
+        className="glitch-pending"
+        ref={
+          mirror
+            ? undefined
+            : (node) => {
                 if (node) scrambleRefs.current.set(segment.id, node);
                 else scrambleRefs.current.delete(segment.id);
-              }}
-            >
-              {segment.text}
-            </span>
-          );
-        })}
-        <div className="glitch-overlays">
-          {boxes.map((box) => {
+              }
+        }
+      >
+        {segment.text}
+      </span>
+    );
+  });
+}
+
+type LineSplit = { top: number; bottom: number; shift: number };
+
+function useLineSplit(
+  hostRef: { current: HTMLDivElement | null },
+  layerRef: { current: HTMLDivElement | null },
+  enabled: boolean,
+): LineSplit | null {
+  const [split, setSplit] = useState<LineSplit | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const signal = { stop: false };
+    const shifts = [4, -5, 3, -4, 2, -3, 0];
+    let waitTimer = 0;
+    let stepTimer = 0;
+
+    const bandsOf = () => {
+      const host = hostRef.current;
+      const layer = layerRef.current;
+      if (!host || !layer) return [];
+      const origin = host.getBoundingClientRect();
+      const range = document.createRange();
+      const bands: { top: number; height: number }[] = [];
+      const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const value = node.textContent ?? "";
+        const step = Math.max(1, Math.floor(value.length / 6));
+        for (let index = 0; index < value.length; index += step) {
+          const end = Math.min(value.length, index + 1);
+          if (end <= index) continue;
+          range.setStart(node, index);
+          range.setEnd(node, end);
+          for (const rect of range.getClientRects()) {
+            if (rect.width < 1 || rect.height < 4) continue;
+            const top = rect.top - origin.top;
+            const found = bands.find((band) => Math.abs(band.top - top) < 5);
+            if (found) found.height = Math.max(found.height, rect.height);
+            else bands.push({ top, height: rect.height });
+          }
+        }
+      }
+      bands.sort((a, b) => a.top - b.top);
+      return bands;
+    };
+
+    const arm = () => {
+      if (signal.stop) return;
+      waitTimer = window.setTimeout(() => {
+        if (signal.stop) return;
+        const host = hostRef.current;
+        const bands = bandsOf();
+        const band =
+          bands.length > 1 && Math.random() < 0.4 ? bands[bands.length - 2] : bands[bands.length - 1];
+        if (!host || !band) {
+          arm();
+          return;
+        }
+        let step = 0;
+        const tick = () => {
+          if (signal.stop) return;
+          const shift = shifts[step] ?? 0;
+          const bottom = Math.max(0, host.clientHeight - (band.top + band.height / 2));
+          setSplit({ top: band.top, bottom, shift });
+          step += 1;
+          if (step < shifts.length) stepTimer = window.setTimeout(tick, 42);
+          else {
+            setSplit(null);
+            arm();
+          }
+        };
+        tick();
+      }, 650 + Math.random() * 1200);
+    };
+    arm();
+    return () => {
+      signal.stop = true;
+      window.clearTimeout(waitTimer);
+      window.clearTimeout(stepTimer);
+      setSplit(null);
+    };
+  }, [enabled, hostRef, layerRef]);
+
+  return split;
+}
+
+function renderPaint(
+  segments: GlitchSegment[],
+  boxes: Box[],
+  sliceBoxes: PlacedSlice[],
+  mirror: boolean,
+) {
+  return (
+    <div className="glitch-overlays">
+      {boxes.map((box) => {
             const segment = segments.find(
               (item) => item.type === "scramble" && item.id === box.id,
             );
@@ -298,8 +429,8 @@ export function GlitchDecodeText({
           })}
           {sliceBoxes.map((slice) => (
             <span
-              key={`slice-${slice.id}`}
-              className={slice.hatch ? "glitch-slice is-hatch" : "glitch-slice"}
+              key={`${mirror ? "m" : "s"}-${slice.id}`}
+              className="glitch-slice"
               style={{
                 left: slice.left,
                 top: slice.top,
@@ -311,8 +442,6 @@ export function GlitchDecodeText({
               }}
             />
           ))}
-        </div>
-      </div>
     </div>
   );
 }

@@ -31,6 +31,8 @@ export type GlitchSlice = {
   opacity: number;
   hatch: boolean;
   life: number;
+  /** Hairline thickness in CSS pixels. Omit for a fractional block such as the caret. */
+  thickness?: number;
 };
 
 export type RollLook = {
@@ -387,20 +389,18 @@ function spawnSlice(length: number, colors: readonly string[]): GlitchSlice {
   const leadStart = Math.max(0, length - span);
   const start = Math.random() < 0.8 ? leadStart : Math.max(0, leadStart - Math.floor(Math.random() * 2));
   const color = colors[Math.floor(Math.random() * colors.length)] ?? "#8a8a90";
-  const roll = Math.random();
-  const thin = roll < 0.3;
-  const tall = roll > 0.84;
   return {
     id: sliceSerial++,
     start,
     span: Math.min(span, length - start),
     color,
-    top: thin ? 0.56 + Math.random() * 0.1 : tall ? 0.08 : 0.18 + Math.random() * 0.16,
-    height: thin ? 0.14 + Math.random() * 0.08 : tall ? 0.64 + Math.random() * 0.14 : 0.3 + Math.random() * 0.2,
-    offsetX: Math.round((Math.random() - 0.35) * 10),
-    opacity: 0.8 + Math.random() * 0.2,
-    hatch: Math.random() < 0.4,
-    life: 2 + Math.floor(Math.random() * 2),
+    top: 0.28 + Math.random() * 0.42,
+    height: 0,
+    offsetX: Math.round((Math.random() - 0.5) * 4),
+    opacity: 0.72 + Math.random() * 0.28,
+    hatch: false,
+    life: 1 + Math.floor(Math.random() * 2),
+    thickness: 1 + Math.floor(Math.random() * 3),
   };
 }
 
@@ -415,11 +415,11 @@ export function stepSlices(
     .map((slice) => ({
       ...slice,
       life: slice.life - 1,
-      offsetX: slice.offsetX + (Math.random() < 0.5 ? -2 : 3),
+      offsetX: slice.offsetX + (Math.random() < 0.5 ? -1 : 2),
       span: Math.min(slice.span, Math.max(0, length - slice.start)),
     }))
     .filter((slice) => slice.life > 0 && slice.span >= 2 && slice.start >= 0 && slice.start < length);
-  const target = length < 5 ? 1 : 2;
+  const target = length < 4 ? 1 : 3;
   while (aged.length < target) {
     const born = spawnSlice(length, colors);
     if (born.span < 2) break;

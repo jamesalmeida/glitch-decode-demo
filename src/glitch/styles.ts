@@ -22,6 +22,10 @@ export type StylePreset = {
   realBias: number;
   leadingHot: number;
   leadingBlock: boolean;
+  /** Hairline slices across the scramble. */
+  lines: boolean;
+  /** Occasional sideways split of a line. */
+  splitGlitch: boolean;
 };
 
 /**
@@ -52,6 +56,8 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     realBias: 0.26,
     leadingHot: 0.42,
     leadingBlock: true,
+    lines: true,
+    splitGlitch: true,
   },
   classic: {
     id: "classic",
@@ -67,6 +73,8 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     realBias: 0.34,
     leadingHot: 0.62,
     leadingBlock: true,
+    lines: false,
+    splitGlitch: false,
   },
   terminal: {
     id: "terminal",
@@ -82,6 +90,8 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     realBias: 0.08,
     leadingHot: 0.4,
     leadingBlock: false,
+    lines: false,
+    splitGlitch: false,
   },
   soft: {
     id: "soft",
@@ -97,6 +107,8 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     realBias: 1,
     leadingHot: 0,
     leadingBlock: false,
+    lines: false,
+    splitGlitch: false,
   },
   typewriter: {
     id: "typewriter",
@@ -112,6 +124,8 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     realBias: 1,
     leadingHot: 0,
     leadingBlock: false,
+    lines: false,
+    splitGlitch: false,
   },
 };
 
