@@ -1,6 +1,13 @@
 .glitch-decode {
   --glitch-glow: 0.85;
   --glow-pct: 70%;
+  /* Measured from the reference clip: strokes split 0.11em to each side, with no blur. */
+  --chroma-x: 0.11em;
+  --chroma-core: #e4e4e4;
+  --chroma-split:
+    calc(var(--chroma-x) * -1) 0 0 var(--chroma-a),
+    var(--chroma-x) 0 0 var(--chroma-b),
+    0 0 calc(10px * var(--glitch-glow)) color-mix(in srgb, var(--chroma-a) var(--glow-pct), transparent);
   position: relative;
   font-kerning: normal;
   font-variant-ligatures: none;
@@ -11,6 +18,11 @@
   position: relative;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+}
+
+.glitch-para {
+  display: block;
+  height: 1.06em;
 }
 
 .glitch-pending {
@@ -82,6 +94,52 @@
   box-shadow: none;
 }
 
+.glitch-decode .glitch-cell.is-split {
+  overflow: visible;
+  border-radius: 0;
+  color: var(--chroma-core);
+  text-shadow: var(--chroma-split);
+}
+
+.glitch-cell.is-fill,
+.glitch-cell.is-shade {
+  border-radius: 0;
+  transform: translate(-50%, -50%);
+}
+
+.glitch-cell.is-fill {
+  height: 1.2em;
+}
+
+.glitch-cell.is-shade {
+  width: 0.9em;
+  height: 1.35em;
+  overflow: visible;
+  filter: drop-shadow(calc(var(--chroma-x) * -1) 0 0 var(--chroma-a))
+    drop-shadow(var(--chroma-x) 0 0 var(--chroma-b));
+}
+
+/* Drawn here rather than typed as ░▒▓ so the dither looks the same whatever font the host falls back to. */
+.glitch-cell.is-shade i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--chroma-core);
+  mask-size: 0.125em 0.25em;
+}
+
+.glitch-cell.is-shade i[data-shade="0"] {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h2v3H1zM4 6h2v3H4z'/%3E%3C/svg%3E");
+}
+
+.glitch-cell.is-shade i[data-shade="1"] {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h5v3H1zM0 6h3v3H0zM4 6h2v3H4z'/%3E%3C/svg%3E");
+}
+
+.glitch-cell.is-shade i[data-shade="2"] {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h5v3H1zM0 3h6v3H0zM0 6h3v3H0zM4 6h2v3H4zM0 9h6v3H0z'/%3E%3C/svg%3E");
+}
+
 .glitch-slice {
   position: absolute;
   z-index: 3;
@@ -90,6 +148,7 @@
   box-shadow: 0 0 2px var(--slice);
 }
 
+.glitch-base,
 .glitch-layer {
   position: relative;
 }
@@ -102,29 +161,46 @@
   pointer-events: none;
 }
 
+.glitch-decode[data-style="chroma"] .glitch-split .glitch-layer {
+  text-shadow: var(--chroma-split);
+}
+
+.glitch-decode[data-style="chroma"] .glitch-split .glitch-pending,
+.glitch-decode[data-style="chroma"] .glitch-chip-icon {
+  text-shadow: none;
+}
+
 .glitch-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.35em;
   margin: 0 0.15em;
-  padding: 0.08em 0.5em 0.08em 0.18em;
-  border-radius: 0.45em;
-  background: #2c2c30;
-  color: #c8c8c8;
-  font-size: 0.86em;
-  line-height: 1.35;
-  vertical-align: -0.28em;
+  padding: 0.14em 0.5em 0.14em 0.18em;
+  border-radius: 0.3em;
+  background: #2c2c2c;
+  color: #a3a3a3;
+  font-size: 0.82em;
+  line-height: 1.5;
+  vertical-align: -0.08em;
   white-space: nowrap;
+}
+
+.glitch-chip[data-phase="hidden"] {
+  visibility: hidden;
+}
+
+.glitch-chip[data-phase="split"] {
+  text-shadow: var(--chroma-split);
 }
 
 .glitch-chip-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.15em;
-  height: 1.15em;
-  border-radius: 0.28em;
-  font-size: 0.78em;
+  width: 1.25em;
+  height: 1.25em;
+  border-radius: 0.25em;
+  font-size: 0.95em;
   line-height: 1;
 }
 

@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CHROMA_STEP_MS, EMPTY_CHROMA, chromaIdle, stepChroma, type ChromaState } from "./chroma.ts";
 import {
   DEFAULT_CHAR_INTERVAL_MS,
   DEFAULT_SCRAMBLE_INTERVAL_MS,
+  buildChromaFrame,
   buildFrame,
   caretSlice,
   countChars,
@@ -23,7 +25,7 @@ import {
   type GlitchSegment,
   type GlitchSlice,
 } from "./engine.ts";
-import { DECODE_STYLES, lookFor, type DecodeStyleId } from "./styles.ts";
+import { DECODE_STYLES, DEFAULT_STYLE, lookFor, type DecodeStyleId } from "./styles.ts";
 import type { GlitchDecodeOptions } from "./types.ts";
 
 export type GlitchDecodeState = {
@@ -43,6 +45,7 @@ type Snapshot = {
   cursor: number;
   cells: Cell[];
   slices: GlitchSlice[];
+  chroma: ChromaState;
 };
 
 function useSystemReducedMotion(): boolean {
@@ -85,7 +88,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
   const resetKey = options.resetKey ?? 0;
   const pieces = useMemo(() => parsePieces(text), [text]);
   const piecesRef = useRef(pieces);
-  const style: DecodeStyleId = options.style ?? "cyberpunk";
+  const style: DecodeStyleId = options.style ?? DEFAULT_STYLE;
   const preset = DECODE_STYLES[style];
   const optionsRef = useRef({
     charIntervalMs: options.charIntervalMs ?? DEFAULT_CHAR_INTERVAL_MS,
@@ -100,7 +103,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
   });
 
   useLayoutEffect(() => {
-    const active = DECODE_STYLES[options.style ?? "cyberpunk"];
+    const active = DECODE_STYLES[options.style ?? DEFAULT_STYLE];
     piecesRef.current = pieces;
     optionsRef.current = {
       charIntervalMs: options.charIntervalMs ?? DEFAULT_CHAR_INTERVAL_MS,
@@ -118,10 +121,17 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
   const cursorRef = useRef(0);
   const cellsRef = useRef<Cell[]>([]);
   const slicesRef = useRef<GlitchSlice[]>([]);
-  const [snapshot, setSnapshot] = useState<Snapshot>({ resetKey, cursor: 0, cells: [], slices: [] });
+  const chromaRef = useRef<ChromaState>(EMPTY_CHROMA);
+  const [snapshot, setSnapshot] = useState<Snapshot>({
+    resetKey,
+    cursor: 0,
+    cells: [],
+    slices: [],
+    chroma: EMPTY_CHROMA,
+  });
 
   if (snapshot.resetKey !== resetKey) {
-    setSnapshot({ resetKey, cursor: 0, cells: [], slices: [] });
+    setSnapshot({ resetKey, cursor: 0, cells: [], slices: [], chroma: EMPTY_CHROMA });
   }
 
   useEffect(() => {
@@ -129,6 +139,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
     cursorRef.current = 0;
     cellsRef.current = [];
     slicesRef.current = [];
+    chromaRef.current = EMPTY_CHROMA;
 
     const clock = { last: performance.now(), revealAcc: 0, rollAcc: 0, frame: 0 };
 
@@ -140,6 +151,36 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
       const source = piecesRef.current;
       const total = countChars(source);
       const width = Math.max(0, current.scrambleWidth);
+      const active = DECODE_STYLES[current.style];
+
+      if (active.mode === "chroma" && !current.reducedMotion) {
+        clock.revealAcc += dt;
+        clock.rollAcc += dt;
+        if (clock.rollAcc >= CHROMA_STEP_MS) {
+          clock.rollAcc %= CHROMA_STEP_MS;
+          const interval = Math.max(4, current.charIntervalMs);
+          const cursor = Math.min(total, cursorRef.current + Math.floor(clock.revealAcc / interval));
+          clock.revealAcc = cursor >= total ? 0 : clock.revealAcc % interval;
+          const chroma = stepChroma(chromaRef.current, source, cursor, {
+            lifeSteps: (width * interval) / CHROMA_STEP_MS,
+            charset: current.charset,
+            fills: active.palette.slice(0, 2),
+            sparks: !(current.streamComplete && cursor >= total),
+          });
+          if (chroma !== chromaRef.current) {
+            cursorRef.current = cursor;
+            chromaRef.current = chroma;
+            const key = resetKey;
+            setSnapshot((prev) => {
+              if (signal.stop || prev.resetKey !== key) return prev;
+              return { ...prev, cursor, chroma };
+            });
+          }
+        }
+        clock.frame = requestAnimationFrame(tick);
+        return;
+      }
+
       const cap = current.reducedMotion || !current.streamComplete ? total : total + width;
       let cursor = cursorRef.current;
       let cursorChanged = false;
@@ -168,7 +209,6 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
       const forceRoll = clock.rollAcc >= rollEvery;
       if (forceRoll) clock.rollAcc = 0;
 
-      const active = DECODE_STYLES[current.style];
       const look = lookFor(active);
       let cells = cellsRef.current;
       let slices = slicesRef.current;
@@ -212,7 +252,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
         const key = resetKey;
         setSnapshot((prev) => {
           if (signal.stop || prev.resetKey !== key) return prev;
-          return { resetKey: key, cursor, cells, slices };
+          return { ...prev, cursor, cells, slices };
         });
       }
 
@@ -228,27 +268,20 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
 
   const width = options.scrambleWidth ?? preset.scrambleWidth;
   const streamComplete = options.streamComplete ?? false;
+  const chromaOn = preset.mode === "chroma" && !reducedMotion;
   const segments = useMemo(
     () =>
-      buildFrame(
-        pieces,
-        snapshot.cursor,
-        width,
-        streamComplete,
-        reducedMotion,
-        snapshot.cells,
-      ),
-    [pieces, snapshot, width, streamComplete, reducedMotion],
+      chromaOn
+        ? buildChromaFrame(pieces, snapshot.cursor, snapshot.chroma.cells, snapshot.chroma.chips)
+        : buildFrame(pieces, snapshot.cursor, width, streamComplete, reducedMotion, snapshot.cells),
+    [pieces, snapshot, width, streamComplete, reducedMotion, chromaOn],
   );
 
   const plainText = useMemo(() => toPlainText(text), [text]);
-  const settled = isSettled(
-    snapshot.cursor,
-    countChars(pieces),
-    width,
-    streamComplete,
-    reducedMotion,
-  );
+  const total = countChars(pieces);
+  const settled = chromaOn
+    ? streamComplete && snapshot.cursor >= total && chromaIdle(snapshot.chroma)
+    : isSettled(snapshot.cursor, total, width, streamComplete, reducedMotion);
 
   return {
     segments,

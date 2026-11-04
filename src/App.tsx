@@ -3,18 +3,18 @@ import { ChatCard } from "./demo/ChatCard.tsx";
 import { Controls, type DecodeSettings } from "./demo/Controls.tsx";
 import { SendIcon } from "./demo/icons.tsx";
 import { COFFEE_PROMPT, SAMPLE_PROMPTS, pickReply } from "./demo/replies.ts";
-import { DECODE_STYLES, type DecodeStyleId } from "./glitch/styles.ts";
+import { DECODE_STYLES, DEFAULT_STYLE, type DecodeStyleId } from "./glitch/styles.ts";
 
-const CYBER = DECODE_STYLES.cyberpunk;
+const INITIAL_PRESET = DECODE_STYLES[DEFAULT_STYLE];
 
 const INITIAL_SETTINGS: DecodeSettings = {
-  style: CYBER.id,
+  style: INITIAL_PRESET.id,
   speed: 1,
-  scrambleWidth: CYBER.scrambleWidth,
-  glow: CYBER.glow,
-  charset: CYBER.charset,
-  lines: CYBER.lines,
-  splitGlitch: CYBER.splitGlitch,
+  scrambleWidth: INITIAL_PRESET.scrambleWidth,
+  glow: INITIAL_PRESET.glow,
+  charset: INITIAL_PRESET.charset,
+  lines: INITIAL_PRESET.lines,
+  splitGlitch: INITIAL_PRESET.splitGlitch,
 };
 
 export default function App() {
@@ -60,7 +60,7 @@ export default function App() {
   return (
     <div className="stage">
       <div className="wash" aria-hidden="true" />
-      <div className="relative z-10 mx-auto flex w-full max-w-[680px] flex-col gap-4 px-4 py-8 sm:px-6 sm:py-12">
+      <div className="relative z-10 mx-auto flex w-full max-w-[1014px] flex-col gap-4 px-4 py-8 sm:px-6 sm:py-12">
         <header className="flex items-end justify-between gap-3 px-1">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-white/45">

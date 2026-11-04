@@ -1,6 +1,6 @@
 # Glitch decode
 
-A small standalone demo of a streaming “glitch decode” for AI chat replies. The leading edge of the answer is a short scramble of glowing glyphs. Characters behind that edge settle immediately into plain text. When the stream finishes, the glow stops and the action row and follow-ups fade in.
+A small standalone demo of a streaming “glitch decode” for AI chat replies. The leading edge of the answer breaks into symbols, dither blocks, and flat color, split into lime and violet fringes. Each character settles on its own timer, a few settled ones flare back up, and now and then a band of a whole line tears sideways. When the stream finishes, the action row and follow-ups sharpen in.
 
 The reply is a simulated token stream. There is no API key and no model call.
 
@@ -30,11 +30,13 @@ The coffee prompt plays on load. Type your own question and send it — replies 
 
 Controls under the card:
 
-- **Style** switches the decode preset and replays. Cyberpunk glitch is the default. Thin lines flicker across the scramble in dark gray, medium gray, darker blue, and cyan. Split line occasionally cuts a streaming line in half and nudges the top half sideways, then snaps it back. Both are on for Cyberpunk and off when the system asks for reduced motion. Scramble (classic) keeps the bright per-character version. Terminal, Soft blur, and Typewriter are the other presets. Each button shows that style's palette as separate color squares.
+- **Style** switches the decode preset and replays. Chroma split is the default, tuned frame by frame against the reference clip. Cyberpunk glitch is the muted version: a short scramble in dark gray, medium gray, darker blue, and cyan, with thin lines flickering across it. Scramble (classic) keeps the bright per-character version. Terminal, Soft blur, and Typewriter are the other presets. Each button shows that style's palette as separate color squares.
+- **Thin lines** turns the Cyberpunk and Terminal strokes on and off.
+- **Split line** turns the sideways glitch on and off. Chroma split tears a band out of a line and shifts it. Cyberpunk nudges the top half of a line and snaps it back.
 - **Speed** changes how fast characters settle and how fast the fake tokens arrive.
-- **Scramble** is the width of the glowing edge.
-- **Glow** is the bloom on that edge only.
-- **Character set** is the glyph alphabet. Mixed is the union of Letters, Digits, Symbols, and Blocks.
+- **Scramble** is the length of the scramble in characters. In Chroma split it sets how long a character stays live, so the zone shortens when the stream stalls.
+- **Glow** is the bloom on that edge only. Chroma split has none by default.
+- **Character set** is the glyph alphabet. Mixed is the union of Letters, Digits, Symbols, and Blocks. Chroma is the set from the clip. In Chroma split, `░▒▓` paint as dither blocks and `█` as a flat block of palette color.
 - **Replay** (beside the title, and again under the controls) runs the same answer again. The refresh icon on the card cycles to another take when one exists.
 
 `prefers-reduced-motion: reduce` skips the scramble and shows the text plainly.
@@ -48,17 +50,13 @@ import { GlitchDecodeText, useGlitchDecode } from "./glitch";
 
 <GlitchDecodeText
   text={streamedText}
-  style="cyberpunk"
   streamComplete={done}
   resetKey={messageId}
-  scrambleWidth={9}
-  charIntervalMs={16}
-  glow={0.8}
   onSettled={() => setShowActions(true)}
 />
 ```
 
-`text` is append-only. The reveal never runs ahead of the characters you have passed in. Set `streamComplete` when the upstream stream closes so the last scramble window can clear. Change `resetKey` to play a new string from the start.
+`text` is append-only. The reveal never runs ahead of the characters you have passed in. Set `streamComplete` when the upstream stream closes so the last of the scramble can clear. Change `resetKey` to play a new string from the start. Pass `style` to pick another preset. Every other option defaults from that preset.
 
 The hook is the same timing model if you want to render the segments yourself:
 

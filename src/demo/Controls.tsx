@@ -1,5 +1,6 @@
 import { CHARSET_PRESETS } from "../glitch/charsets.ts";
 import { DECODE_STYLE_ORDER, DECODE_STYLES, type DecodeStyleId } from "../glitch/styles.ts";
+import { charIntervalFor } from "./useSimulatedStream.ts";
 
 export type DecodeSettings = {
   style: DecodeStyleId;
@@ -19,9 +20,9 @@ type ControlsProps = {
 };
 
 export function Controls({ settings, onChange, onStyle, onReplay }: ControlsProps) {
-  const ms = Math.round(16 / Math.max(0.25, settings.speed));
+  const ms = charIntervalFor(settings.speed);
   const mode = DECODE_STYLES[settings.style].mode;
-  const charsetMatters = mode === "bars" || mode === "glyphs";
+  const charsetMatters = mode === "chroma" || mode === "bars" || mode === "glyphs";
   return (
     <section className={charsetMatters ? "controls" : "controls is-quiet"} aria-label="Effect controls">
       <div className="control control-span">
@@ -55,6 +56,7 @@ export function Controls({ settings, onChange, onStyle, onReplay }: ControlsProp
           type="button"
           className="toggle"
           aria-pressed={settings.lines}
+          disabled={mode !== "bars"}
           onClick={() => onChange({ ...settings, lines: !settings.lines })}
         >
           Thin lines
@@ -88,7 +90,7 @@ export function Controls({ settings, onChange, onStyle, onReplay }: ControlsProp
         <input
           type="range"
           min={3}
-          max={16}
+          max={32}
           step={1}
           value={settings.scrambleWidth}
           onChange={(event) => onChange({ ...settings, scrambleWidth: Number(event.target.value) })}

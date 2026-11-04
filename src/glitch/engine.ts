@@ -1,3 +1,4 @@
+import type { ChipPhase } from "./chroma.ts";
 import { MIXED_CHARSET } from "./charsets.ts";
 
 export const DEFAULT_CHARSET = MIXED_CHARSET;
@@ -16,6 +17,8 @@ export type Cell = {
   /** Soft-blur styles only. */
   blur?: number;
   opacity?: number;
+  /** Chroma split styles only. Paint with the color fringes instead of a glow. */
+  chroma?: boolean;
 };
 
 export type GlitchSlice = {
@@ -57,7 +60,7 @@ export type Piece = CharPiece | ChipPiece;
 export type GlitchSegment =
   | { type: "text"; text: string }
   | { type: "scramble"; id: number; text: string; cells: Cell[] }
-  | { type: "chip"; emoji: string; label: string; color: string };
+  | { type: "chip"; emoji: string; label: string; color: string; phase?: ChipPhase };
 
 const HIGHLIGHTS: Highlight[] = [
   { bg: "#e4ff3a", fg: "#1a1a1a" },
@@ -195,27 +198,19 @@ export function scrambleSlice(
   return out;
 }
 
-export function buildFrame(
+/** Walk the revealed pieces, running together characters that have a cell to paint. */
+function assemble(
   pieces: Piece[],
-  cursor: number,
-  scrambleWidth: number,
-  streamComplete: boolean,
-  reducedMotion: boolean,
-  cells: Cell[],
+  revealed: number,
+  cellAt: (index: number, real: string) => Cell | null,
+  chipPhase?: (at: number) => ChipPhase | undefined,
 ): GlitchSegment[] {
-  const total = countChars(pieces);
-  const revealed = Math.min(Math.max(0, Math.floor(cursor)), total);
-  const live = reducedMotion
-    ? 0
-    : liveScrambleWidth(cursor, total, scrambleWidth, streamComplete);
-  const scrambleStart = revealed - live;
   const segments: GlitchSegment[] = [];
   let text = "";
   let scrambleText = "";
   let scrambleCells: Cell[] = [];
   let scrambleOrdinal = 0;
   let charIndex = 0;
-  let cellIndex = 0;
 
   const flushText = () => {
     if (!text) return;
@@ -245,21 +240,17 @@ export function buildFrame(
           emoji: piece.emoji,
           label: piece.label,
           color: safeChipColor(piece.color),
+          phase: chipPhase?.(piece.at),
         });
       }
       continue;
     }
     if (charIndex >= revealed) break;
-    if (charIndex >= scrambleStart) {
+    const cell = cellAt(charIndex, piece.ch);
+    if (cell) {
       flushText();
-      const cell = cells[cellIndex];
-      const resolved =
-        cell && cell.real === piece.ch
-          ? cell
-          : { real: piece.ch, glyph: piece.ch, highlight: null, tint: null };
       scrambleText += piece.ch;
-      scrambleCells.push(resolved);
-      cellIndex += 1;
+      scrambleCells.push(cell);
     } else {
       flushScramble();
       text += piece.ch;
@@ -271,7 +262,46 @@ export function buildFrame(
   return segments;
 }
 
-function isGap(ch: string): boolean {
+export function buildFrame(
+  pieces: Piece[],
+  cursor: number,
+  scrambleWidth: number,
+  streamComplete: boolean,
+  reducedMotion: boolean,
+  cells: Cell[],
+): GlitchSegment[] {
+  const total = countChars(pieces);
+  const revealed = Math.min(Math.max(0, Math.floor(cursor)), total);
+  const live = reducedMotion
+    ? 0
+    : liveScrambleWidth(cursor, total, scrambleWidth, streamComplete);
+  const scrambleStart = revealed - live;
+  return assemble(pieces, revealed, (index, real) => {
+    if (index < scrambleStart) return null;
+    const cell = cells[index - scrambleStart];
+    return cell && cell.real === real
+      ? cell
+      : { real, glyph: real, highlight: null, tint: null };
+  });
+}
+
+/** Same walk as `buildFrame`, but any revealed character can be live, not just a trailing window. */
+export function buildChromaFrame(
+  pieces: Piece[],
+  cursor: number,
+  cells: ReadonlyMap<number, Cell>,
+  chips: ReadonlyMap<number, ChipPhase>,
+): GlitchSegment[] {
+  const revealed = Math.min(Math.max(0, Math.floor(cursor)), countChars(pieces));
+  return assemble(
+    pieces,
+    revealed,
+    (index) => cells.get(index) ?? null,
+    (at) => chips.get(at),
+  );
+}
+
+export function isGap(ch: string): boolean {
   return ch === " " || ch === "\n" || ch === "\t";
 }
 

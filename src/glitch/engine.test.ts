@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { CHARSET_PARTS, MIXED_CHARSET, unionCharsets } from "./charsets.ts";
+import { CHARSET_PARTS, CHROMA_CHARSET, MIXED_CHARSET, unionCharsets } from "./charsets.ts";
+import { EMPTY_CHROMA, FILL_GLYPH, chromaIdle, stepChroma, type ChromaStepOptions } from "./chroma.ts";
 import {
+  buildChromaFrame,
   buildFrame,
   countChars,
   isSettled,
@@ -11,7 +13,7 @@ import {
   toPlainText,
   type Cell,
 } from "./engine.ts";
-import { CYBERPUNK_PALETTE, DECODE_STYLES } from "./styles.ts";
+import { CHROMA_PALETTE, CYBERPUNK_PALETTE, DECODE_STYLES, DEFAULT_STYLE } from "./styles.ts";
 
 const coffee = "Hi {{☕|roastlog.co|#1f8f4e}} there";
 const pieces = parsePieces(coffee);
@@ -128,5 +130,105 @@ for (const bar of bars) {
   assert.ok((bar.thickness ?? 0) >= 1 && (bar.thickness ?? 0) <= 3);
   assert.ok(CYBERPUNK_PALETTE.includes(bar.color as (typeof CYBERPUNK_PALETTE)[number]));
 }
+
+assert.equal(DEFAULT_STYLE, "chroma");
+assert.equal(DECODE_STYLES.chroma.palette, CHROMA_PALETTE);
+assert.equal(/[A-Za-z]/.test(CHROMA_CHARSET), false, "the only letters on screen are the real ones");
+
+const chromaOptions: ChromaStepOptions = {
+  lifeSteps: 6,
+  charset: CHROMA_CHARSET,
+  fills: CHROMA_PALETTE.slice(0, 2),
+  sparks: false,
+};
+
+const liveCell: Cell = { real: "x", glyph: "%", highlight: null, tint: null, chroma: true };
+const sparse = buildChromaFrame(
+  parsePieces("abcdef"),
+  6,
+  new Map([
+    [1, { ...liveCell, real: "b" }],
+    [4, { ...liveCell, real: "e" }],
+  ]),
+  new Map(),
+);
+assert.deepEqual(
+  sparse.map((segment) => (segment.type === "chip" ? "" : segment.text)),
+  ["a", "b", "cd", "e", "f"],
+);
+assert.deepEqual(
+  sparse.map((segment) => segment.type),
+  ["text", "scramble", "text", "scramble", "text"],
+);
+assert.equal(
+  buildChromaFrame(parsePieces("abcdef"), 3, new Map(), new Map())
+    .map((segment) => (segment.type === "text" ? segment.text : ""))
+    .join(""),
+  "abc",
+  "never reveals past the cursor",
+);
+
+const gaps = parsePieces("ab cd\nef");
+const first = stepChroma(EMPTY_CHROMA, gaps, 8, chromaOptions);
+assert.equal(first.seen, 8);
+assert.deepEqual(
+  [...first.live.keys()].sort((a, b) => a - b),
+  [0, 1, 3, 4, 6, 7],
+  "whitespace is never live",
+);
+for (const [index, cell] of first.cells) {
+  assert.equal(cell.real, "ab cd\nef".charAt(index));
+  assert.equal(cell.chroma, true);
+}
+
+const longText = "x".repeat(200);
+const longPieces = parsePieces(longText);
+let draining = stepChroma(EMPTY_CHROMA, longPieces, 200, chromaOptions);
+const settledAt = new Set<number>();
+for (let step = 1; step < 60 && !chromaIdle(draining); step += 1) {
+  const before = draining.live.size;
+  draining = stepChroma(draining, longPieces, 200, chromaOptions);
+  if (draining.live.size < before) settledAt.add(step);
+}
+assert.equal(chromaIdle(draining), true, "every character settles once sparks stop");
+assert.equal(draining.cells.size, 0);
+assert.ok(settledAt.size >= 3, "characters settle unevenly, not as one block");
+assert.equal(stepChroma(draining, longPieces, 200, chromaOptions), draining, "a settled reply stops stepping");
+
+const fills = stepChroma(EMPTY_CHROMA, longPieces, 200, { ...chromaOptions, charset: FILL_GLYPH, lifeSteps: 40 });
+const filled = [...fills.cells.values()].filter((cell) => cell.glyph === FILL_GLYPH);
+assert.ok(filled.length > 0);
+for (const cell of filled) {
+  assert.ok(cell.highlight && chromaOptions.fills.includes(cell.highlight.bg));
+}
+
+const sparkText = "ab cd ef gh ij kl mn op";
+const sparkPieces = parsePieces(sparkText);
+let sparking = stepChroma(EMPTY_CHROMA, sparkPieces, 12, chromaOptions);
+let sparked = false;
+for (let step = 0; step < 400; step += 1) {
+  sparking = stepChroma(sparking, sparkPieces, 12, { ...chromaOptions, sparks: true });
+  const sparks = [...sparking.live].filter(([, char]) => char.spark);
+  assert.ok(sparks.length <= 4);
+  for (const [index] of sparks) {
+    sparked = true;
+    assert.ok(index < 12, "sparks stay inside the revealed text");
+    assert.notEqual(sparkText.charAt(index), " ");
+  }
+}
+assert.equal(sparked, true, "settled characters flare back up while streaming");
+
+const chipPieces = parsePieces("ab{{x|y.co|#fff}}");
+const phases: Array<string | undefined> = [];
+let blinking = EMPTY_CHROMA;
+for (let step = 0; step < 8; step += 1) {
+  blinking = stepChroma(blinking, chipPieces, 2, { ...chromaOptions, sparks: true });
+  phases.push(blinking.chips.get(2));
+}
+assert.deepEqual(phases.slice(0, 7), ["split", "hidden", "split", "hidden", "split", "split", undefined]);
+assert.equal(phases[7], undefined, "a chip only blinks once");
+const chipFrame = buildChromaFrame(chipPieces, 2, new Map(), new Map([[2, "hidden"]]));
+const hiddenChip = chipFrame.find((segment) => segment.type === "chip");
+assert.equal(hiddenChip?.type === "chip" ? hiddenChip.phase : "", "hidden");
 
 console.log("engine checks passed");

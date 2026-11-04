@@ -6,7 +6,7 @@ import { toPlainText } from "../glitch/engine.ts";
 import type { DecodeStyleId } from "../glitch/styles.ts";
 import { ChevronIcon, CopyIcon, FollowIcon, RefreshIcon, ThumbIcon } from "./icons.tsx";
 import type { DemoReply } from "./replies.ts";
-import { useSimulatedStream } from "./useSimulatedStream.ts";
+import { charIntervalFor, useSimulatedStream } from "./useSimulatedStream.ts";
 
 type ChatCardProps = {
   prompt: string;
@@ -135,10 +135,12 @@ function AfterPanel({
               onClick={() => setSourcesOpen((open) => !open)}
             >
               <SourceStack reply={reply} />
-              <span>
+              <span className="sources-label">
                 {reply.sources.length} source{reply.sources.length === 1 ? "" : "s"}
               </span>
-              <ChevronIcon open={sourcesOpen} />
+              <span className="sources-chevron">
+                <ChevronIcon open={sourcesOpen} />
+              </span>
             </button>
           ) : null}
         </div>
@@ -195,7 +197,7 @@ export function ChatCard({
   const [settledRun, setSettledRun] = useState(-1);
   const settled = settledRun === runId;
   const plain = toPlainText(reply.text);
-  const charIntervalMs = Math.round(16 / Math.max(0.25, speed));
+  const charIntervalMs = charIntervalFor(speed);
 
   return (
     <article className="card" data-run={runId} aria-label="Chat">
@@ -203,7 +205,6 @@ export function ChatCard({
         <p className="user-bubble">{prompt}</p>
       </div>
       <GlitchDecodeText
-        key={runId}
         text={stream.text}
         style={style}
         streamComplete={stream.done}
@@ -219,7 +220,6 @@ export function ChatCard({
       />
       {settled ? (
         <AfterPanel
-          key={runId}
           reply={reply}
           plain={plain}
           runId={runId}

@@ -8,6 +8,11 @@ type StreamState = {
   done: boolean;
 };
 
+/** At 1× the reveal keeps up with bursts of roughly 90 characters a second. */
+export function charIntervalFor(speed: number): number {
+  return Math.round(11 / Math.max(0.25, speed));
+}
+
 function chunkSize(source: string, index: number): number {
   if (source.startsWith("{{", index)) {
     const end = source.indexOf("}}", index);
@@ -18,7 +23,7 @@ function chunkSize(source: string, index: number): number {
     while (source.charAt(index + size) === "\n") size += 1;
     return size;
   }
-  const max = source.charAt(index) === " " ? 1 : 1 + Math.floor(Math.random() * 4);
+  const max = 1 + Math.floor(Math.random() * 6);
   let size = 0;
   while (size < max && index + size < source.length) {
     if (source.startsWith("{{", index + size)) break;
@@ -30,10 +35,10 @@ function chunkSize(source: string, index: number): number {
   return Math.max(1, size);
 }
 
-function pauseMs(chunk: string): number {
+function pauseMs(chunk: string, closesParagraph: boolean): number {
   let pause = 18 + Math.random() * 34;
   if (/[.!?]$/.test(chunk)) pause += 46 + Math.random() * 50;
-  if (chunk.includes("\n")) pause += 100 + Math.random() * 80;
+  if (closesParagraph) pause += 620 + Math.random() * 160;
   if (chunk.startsWith("{{")) pause += 20;
   return pause;
 }
@@ -61,7 +66,7 @@ export function useSimulatedStream(
         const chunk = source.slice(index, index + size);
         index += size;
         const speed = Math.max(0.25, speedRef.current || 1);
-        await sleep(pauseMs(chunk) / speed);
+        await sleep(pauseMs(chunk, source.charAt(index) === "\n") / speed);
         if (signal.stop) return;
         acc += chunk;
         setState({ runId, text: acc, done: false });
