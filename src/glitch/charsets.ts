@@ -21,7 +21,11 @@ export function unionCharsets(values: readonly string[]): string {
 
 export const MIXED_CHARSET = unionCharsets(CHARSET_PARTS.map((part) => part.value));
 
+/** Sampled from the reference clip. No letters: the only letters on screen are the real ones. */
+export const CHROMA_CHARSET = "01<>/\\=+*#%&░▒▓█";
+
 export const CHARSET_PRESETS = [
   { id: "mixed", label: "Mixed", value: MIXED_CHARSET },
   ...CHARSET_PARTS,
+  { id: "chroma", label: "Chroma", value: CHROMA_CHARSET },
 ] as const;

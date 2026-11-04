@@ -1,9 +1,11 @@
-import { MIXED_CHARSET } from "./charsets.ts";
+import { CHROMA_CHARSET, MIXED_CHARSET } from "./charsets.ts";
 import type { RollLook } from "./engine.ts";
 
-export type DecodeStyleId = "cyberpunk" | "classic" | "terminal" | "soft" | "typewriter";
+export type DecodeStyleId = "chroma" | "cyberpunk" | "classic" | "terminal" | "soft" | "typewriter";
 
-export type StyleMode = "bars" | "glyphs" | "soft" | "typewriter";
+export type StyleMode = "chroma" | "bars" | "glyphs" | "soft" | "typewriter";
+
+export const DEFAULT_STYLE: DecodeStyleId = "chroma";
 
 export type StylePreset = {
   id: DecodeStyleId;
@@ -29,6 +31,12 @@ export type StylePreset = {
 };
 
 /**
+ * Sampled from the reference clip: the left fringe, the right fringe, then the
+ * white core they split away from. The first two also color the flat blocks.
+ */
+export const CHROMA_PALETTE = ["#d2fc36", "#8a5afc", "#e4e4e4"] as const;
+
+/**
  * Cool tint measured on the clip's highlight edges sits near #c5d6d6.
  * The cyan swatch is that same hue, deepened so a bar reads on the dark card.
  * The clip also blooms yellow-green (#d3f84f) and a purple-blue (#734fc5);
@@ -42,6 +50,23 @@ const SOFT_PALETTE = ["#f7f7f5", "#c8c8c8", "#8e8e8e"] as const;
 const TYPEWRITER_PALETTE = ["#ececec", "#5c5c60"] as const;
 
 export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
+  chroma: {
+    id: "chroma",
+    label: "Chroma split",
+    palette: CHROMA_PALETTE,
+    foregrounds: ["#1a1a1a", "#f4f4f4", "#1a1a1a"],
+    tints: [],
+    mode: "chroma",
+    charset: CHROMA_CHARSET,
+    scrambleWidth: 26,
+    glow: 0,
+    highlightChance: 0,
+    realBias: 0,
+    leadingHot: 0,
+    leadingBlock: false,
+    lines: false,
+    splitGlitch: true,
+  },
   cyberpunk: {
     id: "cyberpunk",
     label: "Cyberpunk glitch",
@@ -130,6 +155,7 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
 };
 
 export const DECODE_STYLE_ORDER: readonly DecodeStyleId[] = [
+  "chroma",
   "cyberpunk",
   "classic",
   "terminal",

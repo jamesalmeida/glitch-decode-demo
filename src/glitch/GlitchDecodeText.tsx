@@ -1,18 +1,19 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import type { GlitchSegment, GlitchSlice } from "./engine.ts";
+import { SHADE_GLYPHS } from "./chroma.ts";
+import type { Cell, GlitchSegment, GlitchSlice } from "./engine.ts";
 import "./glitch.css";
-import type { DecodeStyleId } from "./styles.ts";
+import { DECODE_STYLES, DEFAULT_STYLE, type DecodeStyleId } from "./styles.ts";
 import type { GlitchDecodeOptions } from "./types.ts";
 import { useGlitchDecode } from "./useGlitchDecode.ts";
 
 export type GlitchDecodeTextProps = GlitchDecodeOptions & {
   /** Append-only streaming string. Chips use `{{emoji|label|#hex}}`. */
   text: string;
-  /** Named preset. Defaults to Cyberpunk glitch. */
+  /** Named preset. Defaults to Chroma split. */
   style?: DecodeStyleId;
-  /** 0–1 bloom strength on the scramble zone. Default 0.85. */
+  /** 0–1 bloom strength on the scramble zone. Defaults from the style preset. */
   glow?: number;
   className?: string;
   /** Fires once the scramble has cleared after `streamComplete`. */
@@ -114,8 +115,8 @@ function boxesEqual(a: Box[], b: Box[]): boolean {
 
 export function GlitchDecodeText({
   text,
-  style: decodeStyle = "cyberpunk",
-  glow = 0.85,
+  style: decodeStyle = DEFAULT_STYLE,
+  glow,
   className,
   onSettled,
   charIntervalMs,
@@ -143,14 +144,17 @@ export function GlitchDecodeText({
   });
   const containerRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
-  const splitOn = (splitGlitch ?? decodeStyle === "cyberpunk") && !motionOff;
-  const split = useLineSplit(containerRef, layerRef, splitOn && !settled);
+  const preset = DECODE_STYLES[decodeStyle];
+  const splitOn = (splitGlitch ?? preset.splitGlitch) && !motionOff;
+  const tightBreaks = preset.mode === "chroma";
+  const splitKind: SplitKind = preset.mode === "chroma" ? "tear" : "nudge";
+  const bands = useLineSplit(containerRef, layerRef, splitOn && !settled, splitKind);
   const scrambleRefs = useRef(new Map<number, HTMLSpanElement>());
   const [boxes, setBoxes] = useState<Box[]>([]);
   const key = layoutKey(segments);
   const scrambleCount = visibleScrambleCount(segments);
   const measured = scrambleCount === 0 || boxes.length > 0;
-  const glowAmount = Math.min(1, Math.max(0, glow));
+  const glowAmount = Math.min(1, Math.max(0, glow ?? preset.glow));
 
   const onSettledRef = useRef(onSettled);
   useLayoutEffect(() => {
@@ -226,6 +230,8 @@ export function GlitchDecodeText({
   const cssVars = {
     "--glitch-glow": glowAmount,
     "--glow-pct": `${Math.round(glowAmount * 78)}%`,
+    "--chroma-a": preset.palette[0],
+    "--chroma-b": preset.palette[1],
   } as CSSProperties;
 
   const sliceBoxes = placeSlices(segments, boxes, slices);
@@ -243,39 +249,56 @@ export function GlitchDecodeText({
         {settled ? settledText : ""}
       </div>
       <div ref={containerRef} className="glitch-flow" aria-hidden={settled ? undefined : true}>
-        <div className="glitch-layer" ref={layerRef}>
-          {renderSegments(segments, scrambleRefs, false)}
+        <div
+          className="glitch-base"
+          style={{ clipPath: splitKind === "tear" ? clipOutBands(bands) : undefined }}
+        >
+          <div className="glitch-layer" ref={layerRef}>
+            {renderSegments(segments, scrambleRefs, false, tightBreaks)}
+          </div>
+          {renderPaint(segments, boxes, sliceBoxes, false)}
         </div>
-        {split ? (
+        {bands.map((band) => (
           <div
+            key={band.top}
             className="glitch-split"
             style={{
-              clipPath: `inset(${split.top}px 0 ${split.bottom}px 0)`,
-              transform: `translateX(${split.shift}px)`,
+              clipPath: `inset(${band.top}px 0 calc(100% - ${band.top + band.height}px) 0)`,
+              transform: `translateX(${band.shift}px)`,
             }}
           >
-            <div className="glitch-layer">{renderSegments(segments, scrambleRefs, true)}</div>
+            <div className="glitch-layer">{renderSegments(segments, scrambleRefs, true, tightBreaks)}</div>
             {renderPaint(segments, boxes, sliceBoxes, true)}
           </div>
-        ) : null}
-        {renderPaint(segments, boxes, sliceBoxes, false)}
+        ))}
       </div>
     </div>
   );
+}
+
+/**
+ * A blank line is a full line tall. Swap it for a shorter gap. Only safe when
+ * newlines never enter a scramble run, or the gap would change size as a window passed over it.
+ */
+function renderParagraphs(text: string) {
+  return text
+    .split("\n\n")
+    .flatMap((part, index) => (index === 0 ? [part] : [<span key={index} className="glitch-para" />, part]));
 }
 
 function renderSegments(
   segments: GlitchSegment[],
   scrambleRefs: { current: Map<number, HTMLSpanElement> },
   mirror: boolean,
+  tightBreaks: boolean,
 ) {
   return segments.map((segment, index) => {
     if (segment.type === "text") {
-      return <span key={`t-${index}`}>{segment.text}</span>;
+      return <span key={`t-${index}`}>{tightBreaks ? renderParagraphs(segment.text) : segment.text}</span>;
     }
     if (segment.type === "chip") {
       return (
-        <span key={`c-${index}-${segment.label}`} className="glitch-chip">
+        <span key={`c-${index}-${segment.label}`} className="glitch-chip" data-phase={segment.phase}>
           <span className="glitch-chip-icon" style={{ background: segment.color }} aria-hidden="true">
             {segment.emoji}
           </span>
@@ -302,29 +325,77 @@ function renderSegments(
   });
 }
 
-type LineSplit = { top: number; bottom: number; shift: number };
+type SplitKind = "nudge" | "tear";
+
+/** A horizontal strip of the text, in pixels from the top of the flow. */
+type SplitBand = { top: number; height: number; shift: number };
+
+type LineBox = { top: number; height: number };
+
+type SplitPlan = { frames: SplitBand[][]; holdMs: number; waitMs: number };
+
+/** Slide the top half of a line a few pixels back and forth. */
+function nudgePlan(line: LineBox): SplitPlan {
+  return {
+    frames: [4, -5, 3, -4, 2, -3, 0].map((shift) => [{ top: line.top, height: line.height / 2, shift }]),
+    holdMs: 42,
+    waitMs: 650 + Math.random() * 1200,
+  };
+}
+
+/** Two or three different cuts through a line, with a thin sliver above some of them. */
+function tearPlan(line: LineBox): SplitPlan {
+  const frames: SplitBand[][] = [];
+  const count = 2 + Math.floor(Math.random() * 2);
+  for (let index = 0; index < count; index += 1) {
+    const height = line.height * (0.26 + Math.random() * 0.2);
+    const top = line.top + line.height * (0.18 + Math.random() * 0.42);
+    const shift = line.height * (0.1 + Math.random() * 0.22);
+    const frame = [{ top, height, shift }];
+    if (Math.random() < 0.45) {
+      frame.unshift({ top: line.top, height: line.height * 0.12, shift: shift * 0.7 });
+    }
+    frames.push(frame);
+  }
+  return { frames, holdMs: 100, waitMs: 420 + Math.random() * 900 };
+}
+
+/** Clip path for the base layer that removes each band, so a tear replaces the line instead of doubling it. */
+function clipOutBands(bands: SplitBand[]): string | undefined {
+  if (bands.length === 0) return undefined;
+  const low = "-200px";
+  const high = "calc(100% + 200px)";
+  const points = [`${low} ${low}`, `${high} ${low}`, `${high} ${high}`, `${low} ${high}`, `${low} ${low}`];
+  for (const band of bands) {
+    const top = `${band.top}px`;
+    const bottom = `${band.top + band.height}px`;
+    points.push(`${low} ${top}`, `${high} ${top}`, `${high} ${bottom}`, `${low} ${bottom}`, `${low} ${top}`);
+  }
+  return `polygon(evenodd, ${points.join(", ")})`;
+}
 
 function useLineSplit(
   hostRef: { current: HTMLDivElement | null },
   layerRef: { current: HTMLDivElement | null },
   enabled: boolean,
-): LineSplit | null {
-  const [split, setSplit] = useState<LineSplit | null>(null);
+  kind: SplitKind,
+): SplitBand[] {
+  const [bands, setBands] = useState<SplitBand[]>([]);
 
   useEffect(() => {
     if (!enabled) return;
     const signal = { stop: false };
-    const shifts = [4, -5, 3, -4, 2, -3, 0];
+    const plan = kind === "tear" ? tearPlan : nudgePlan;
     let waitTimer = 0;
     let stepTimer = 0;
 
-    const bandsOf = () => {
+    const linesOf = () => {
       const host = hostRef.current;
       const layer = layerRef.current;
       if (!host || !layer) return [];
       const origin = host.getBoundingClientRect();
       const range = document.createRange();
-      const bands: { top: number; height: number }[] = [];
+      const lines: LineBox[] = [];
       const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
         const node = walker.currentNode;
@@ -338,54 +409,85 @@ function useLineSplit(
           for (const rect of range.getClientRects()) {
             if (rect.width < 1 || rect.height < 4) continue;
             const top = rect.top - origin.top;
-            const found = bands.find((band) => Math.abs(band.top - top) < 5);
+            const found = lines.find((line) => Math.abs(line.top - top) < 5);
             if (found) found.height = Math.max(found.height, rect.height);
-            else bands.push({ top, height: rect.height });
+            else lines.push({ top, height: rect.height });
           }
         }
       }
-      bands.sort((a, b) => a.top - b.top);
-      return bands;
+      lines.sort((a, b) => a.top - b.top);
+      return lines;
     };
 
-    const arm = () => {
+    const arm = (waitMs: number) => {
       if (signal.stop) return;
       waitTimer = window.setTimeout(() => {
         if (signal.stop) return;
-        const host = hostRef.current;
-        const bands = bandsOf();
-        const band =
-          bands.length > 1 && Math.random() < 0.4 ? bands[bands.length - 2] : bands[bands.length - 1];
-        if (!host || !band) {
-          arm();
+        const lines = linesOf();
+        const line =
+          lines.length > 1 && Math.random() < 0.4 ? lines[lines.length - 2] : lines[lines.length - 1];
+        if (!line) {
+          arm(waitMs);
           return;
         }
+        const { frames, holdMs, waitMs: nextWait } = plan(line);
         let step = 0;
         const tick = () => {
           if (signal.stop) return;
-          const shift = shifts[step] ?? 0;
-          const bottom = Math.max(0, host.clientHeight - (band.top + band.height / 2));
-          setSplit({ top: band.top, bottom, shift });
-          step += 1;
-          if (step < shifts.length) stepTimer = window.setTimeout(tick, 42);
-          else {
-            setSplit(null);
-            arm();
+          const frame = frames[step];
+          if (!frame) {
+            setBands([]);
+            arm(nextWait);
+            return;
           }
+          setBands(frame);
+          step += 1;
+          stepTimer = window.setTimeout(tick, holdMs);
         };
         tick();
-      }, 650 + Math.random() * 1200);
+      }, waitMs);
     };
-    arm();
+    arm(kind === "tear" ? 260 : 650 + Math.random() * 1200);
     return () => {
       signal.stop = true;
       window.clearTimeout(waitTimer);
       window.clearTimeout(stepTimer);
-      setSplit(null);
+      setBands([]);
     };
-  }, [enabled, hostRef, layerRef]);
+  }, [enabled, hostRef, layerRef, kind]);
 
-  return split;
+  return bands;
+}
+
+function renderChromaCell(box: Box, cell: Cell) {
+  const key = `${box.id}-${box.index}`;
+  const center = { left: box.left + box.width / 2, top: box.top + box.height / 2 };
+  const shade = SHADE_GLYPHS.indexOf(cell.glyph);
+  if (shade >= 0) {
+    return (
+      <span key={key} className="glitch-cell is-shade" style={center}>
+        <i data-shade={shade} />
+      </span>
+    );
+  }
+  if (cell.highlight) {
+    return (
+      <span
+        key={key}
+        className="glitch-cell is-fill"
+        style={{ ...center, width: box.width, background: cell.highlight.bg }}
+      />
+    );
+  }
+  return (
+    <span
+      key={key}
+      className="glitch-cell is-split"
+      style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+    >
+      {cell.glyph}
+    </span>
+  );
 }
 
 function renderPaint(
@@ -403,6 +505,7 @@ function renderPaint(
             if (!segment || segment.type !== "scramble") return null;
             const cell = segment.cells[box.index];
             if (!cell || cell.glyph === " " || cell.glyph === "\n") return null;
+            if (cell.chroma) return renderChromaCell(box, cell);
             const hot = cell.highlight !== null;
             const soft = (cell.blur ?? 0) > 0;
             const bleed = hot ? 1.5 : 0;

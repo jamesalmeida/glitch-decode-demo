@@ -1,15 +1,15 @@
 import type { DecodeStyleId } from "./styles.ts";
 
 export type GlitchDecodeOptions = {
-  /** Named preset. Cyberpunk glitch is the default. */
+  /** Named preset. Chroma split is the default. */
   style?: DecodeStyleId;
   /** Thin palette lines across the scramble. Defaults from the style preset. */
   lines?: boolean;
-  /** Occasional half-line sideways jitter. Defaults from the style preset. */
+  /** Occasional sideways tear through a line. Defaults from the style preset. */
   splitGlitch?: boolean;
   /** Milliseconds between revealing the next character. Default 16. */
   charIntervalMs?: number;
-  /** How many leading characters stay in the scramble. Default 8. */
+  /** How many leading characters stay in the scramble. Default comes from the style preset. */
   scrambleWidth?: number;
   /** Milliseconds between scramble re-rolls. Default 40. */
   scrambleIntervalMs?: number;
