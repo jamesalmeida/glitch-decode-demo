@@ -7,6 +7,8 @@ export type DecodeSettings = {
   scrambleWidth: number;
   glow: number;
   charset: string;
+  lines: boolean;
+  splitGlitch: boolean;
 };
 
 type ControlsProps = {
@@ -47,6 +49,24 @@ export function Controls({ settings, onChange, onStyle, onReplay }: ControlsProp
             );
           })}
         </div>
+      </div>
+      <div className="control control-span toggles" role="group" aria-label="Glitch options">
+        <button
+          type="button"
+          className="toggle"
+          aria-pressed={settings.lines}
+          onClick={() => onChange({ ...settings, lines: !settings.lines })}
+        >
+          Thin lines
+        </button>
+        <button
+          type="button"
+          className="toggle"
+          aria-pressed={settings.splitGlitch}
+          onClick={() => onChange({ ...settings, splitGlitch: !settings.splitGlitch })}
+        >
+          Split line
+        </button>
       </div>
       <label className="control">
         <span className="control-label">

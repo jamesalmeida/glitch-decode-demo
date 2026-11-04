@@ -35,6 +35,7 @@ export type GlitchDecodeState = {
   plainText: string;
   /** Settled prose only, for assistive tech while the edge is still scrambling. */
   settledText: string;
+  reducedMotion: boolean;
 };
 
 type Snapshot = {
@@ -95,6 +96,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
     streamComplete: options.streamComplete ?? false,
     reducedMotion,
     style,
+    lines: options.lines ?? preset.lines,
   });
 
   useLayoutEffect(() => {
@@ -109,6 +111,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
       streamComplete: options.streamComplete ?? false,
       reducedMotion,
       style: active.id,
+      lines: options.lines ?? active.lines,
     };
   });
 
@@ -188,7 +191,7 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
             chars.length === 0
               ? []
               : slideCells(cellsRef.current, chars, current.charset, current.highlightChance, forceRoll, look);
-          if (active.mode === "bars") {
+          if (active.mode === "bars" && current.lines && !current.reducedMotion) {
             const shifted = shiftSlices(slicesRef.current, shift, chars.length);
             slices =
               chars.length === 0
@@ -253,5 +256,6 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
     settled,
     plainText,
     settledText: settled ? plainText : settledPlain(segments),
+    reducedMotion,
   };
 }
