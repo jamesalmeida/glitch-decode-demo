@@ -1,5 +1,4 @@
-import { CHARSET_PRESETS } from "../glitch/charsets.ts";
-import { DECODE_STYLE_ORDER, DECODE_STYLES, type DecodeStyleId } from "../glitch/styles.ts";
+import { CHARSET_PRESETS, DECODE_STYLE_ORDER, DECODE_STYLES, type DecodeStyleId } from "glitch-decode";
 import { charIntervalFor } from "./useSimulatedStream.ts";
 
 export type DecodeSettings = {

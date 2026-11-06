@@ -3,7 +3,7 @@ import { ChatCard } from "./demo/ChatCard.tsx";
 import { Controls, type DecodeSettings } from "./demo/Controls.tsx";
 import { SendIcon } from "./demo/icons.tsx";
 import { COFFEE_PROMPT, SAMPLE_PROMPTS, pickReply } from "./demo/replies.ts";
-import { DECODE_STYLES, DEFAULT_STYLE, type DecodeStyleId } from "./glitch/styles.ts";
+import { DECODE_STYLES, DEFAULT_STYLE, type DecodeStyleId } from "glitch-decode";
 
 const INITIAL_PRESET = DECODE_STYLES[DEFAULT_STYLE];
 

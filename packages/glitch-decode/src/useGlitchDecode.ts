@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CHROMA_STEP_MS, EMPTY_CHROMA, chromaIdle, stepChroma, type ChromaState } from "./chroma.ts";
 import {

@@ -1,9 +1,6 @@
-"use client";
-
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { SHADE_GLYPHS } from "./chroma.ts";
 import type { Cell, GlitchSegment, GlitchSlice } from "./engine.ts";
-import "./glitch.css";
 import { DECODE_STYLES, DEFAULT_STYLE, type DecodeStyleId } from "./styles.ts";
 import type { GlitchDecodeOptions } from "./types.ts";
 import { useGlitchDecode } from "./useGlitchDecode.ts";

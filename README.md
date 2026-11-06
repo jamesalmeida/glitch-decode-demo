@@ -18,7 +18,7 @@ npm run build
 npm run preview
 ```
 
-`npm run build` typechecks, then bundles with Vite. `npm run lint` and `npm run typecheck` cover the other checks. `npm run test` checks the decode window math.
+`npm run build` typechecks, then bundles with Vite. `npm run lint` and `npm run typecheck` cover the other checks. `npm test` runs the unit tests and `npm run test:browser` the Playwright tests. See `CONTRIBUTING.md`.
 
 ## Deploy
 
@@ -43,10 +43,11 @@ Controls under the card:
 
 ## Reuse in another React app
 
-The effect lives in `src/glitch` and does not depend on the demo page. Copy that folder. `GlitchDecodeText` imports its CSS itself.
+The effect is the `glitch-decode` package in `packages/glitch-decode`. It is not on npm yet, so for now build a tarball with `npm run build:package && npm pack -w glitch-decode` and install that.
 
 ```tsx
-import { GlitchDecodeText, useGlitchDecode } from "./glitch";
+import { GlitchDecodeText, useGlitchDecode } from "glitch-decode";
+import "glitch-decode/styles.css";
 
 <GlitchDecodeText
   text={streamedText}
@@ -84,4 +85,4 @@ The marker is `{{emoji|label|#hex}}`. It appears as a chip once the reveal reach
 
 The hook follows `prefers-reduced-motion`. Pass `reducedMotion` to force either path. In a server-rendered app, render the component on the client (`"use client"`, or `ssr: false`) so the media query is read in the browser.
 
-Framework here is Vite + React + TypeScript + Tailwind. The glitch folder itself is plain React and CSS, so it drops into Next.js as a client component.
+The demo is Vite + React + TypeScript + Tailwind. The package is plain React and CSS. `examples/` has a Next.js App Router app and a Vite app, built against the tarball in CI.

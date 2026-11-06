@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { GlitchDecodeText } from "../glitch/GlitchDecodeText.tsx";
-import { toPlainText } from "../glitch/engine.ts";
-import type { DecodeStyleId } from "../glitch/styles.ts";
+import { GlitchDecodeText, toPlainText, type DecodeStyleId } from "glitch-decode";
 import { ChevronIcon, CopyIcon, FollowIcon, RefreshIcon, ThumbIcon } from "./icons.tsx";
 import type { DemoReply } from "./replies.ts";
 import { charIntervalFor, useSimulatedStream } from "./useSimulatedStream.ts";
