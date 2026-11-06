@@ -8,7 +8,8 @@ export type StyleMode = "chroma" | "bars" | "glyphs" | "soft" | "typewriter";
 export const DEFAULT_STYLE: DecodeStyleId = "chroma";
 
 export type StylePreset = {
-  id: DecodeStyleId;
+  /** One of the built-in ids, or your own for a custom preset. */
+  id: DecodeStyleId | (string & {});
   label: string;
   /** Swatch colors, in order. Highlight blocks and bars use these exact values. */
   palette: readonly string[];
@@ -18,7 +19,11 @@ export type StylePreset = {
   tints: readonly string[];
   mode: StyleMode;
   charset: string;
+  /** Milliseconds between revealing the next character. */
+  charIntervalMs: number;
   scrambleWidth: number;
+  /** Milliseconds between scramble re-rolls. */
+  scrambleIntervalMs: number;
   glow: number;
   highlightChance: number;
   realBias: number;
@@ -58,7 +63,10 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     tints: [],
     mode: "chroma",
     charset: CHROMA_CHARSET,
+    // Tuned frame by frame against the reference clip, and the lifetime of a character comes from it.
+    charIntervalMs: 11,
     scrambleWidth: 26,
+    scrambleIntervalMs: 50,
     glow: 0,
     highlightChance: 0,
     realBias: 0,
@@ -75,7 +83,9 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     tints: ["#d7e6e8", "#e4e4e2"],
     mode: "bars",
     charset: MIXED_CHARSET,
+    charIntervalMs: 16,
     scrambleWidth: 9,
+    scrambleIntervalMs: 40,
     glow: 0.8,
     highlightChance: 0.2,
     realBias: 0.26,
@@ -92,7 +102,9 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     tints: ["#e9ff6a", "#ff8adf", "#ffffff", "#b6ff7a"],
     mode: "glyphs",
     charset: MIXED_CHARSET,
+    charIntervalMs: 16,
     scrambleWidth: 8,
+    scrambleIntervalMs: 40,
     glow: 0.85,
     highlightChance: 0.3,
     realBias: 0.34,
@@ -109,7 +121,9 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     tints: ["#8dffb0", "#d8ffe4"],
     mode: "bars",
     charset: "01█▓░#",
+    charIntervalMs: 16,
     scrambleWidth: 10,
+    scrambleIntervalMs: 40,
     glow: 0.7,
     highlightChance: 0.22,
     realBias: 0.08,
@@ -126,7 +140,9 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     tints: [],
     mode: "soft",
     charset: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    charIntervalMs: 16,
     scrambleWidth: 12,
+    scrambleIntervalMs: 40,
     glow: 0.4,
     highlightChance: 0,
     realBias: 1,
@@ -143,7 +159,9 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     tints: [],
     mode: "typewriter",
     charset: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    charIntervalMs: 16,
     scrambleWidth: 1,
+    scrambleIntervalMs: 40,
     glow: 0.15,
     highlightChance: 0,
     realBias: 1,
@@ -162,6 +180,28 @@ export const DECODE_STYLE_ORDER: readonly DecodeStyleId[] = [
   "soft",
   "typewriter",
 ];
+
+function isPreset(value: unknown): value is StylePreset {
+  return typeof value === "object" && value !== null && "mode" in value;
+}
+
+/** Turn a preset id or object into a preset. Anything unusable falls back to the default style. */
+export function resolvePreset(variant: DecodeStyleId | StylePreset | undefined): StylePreset {
+  if (isPreset(variant)) return variant;
+  if (variant === undefined) return DECODE_STYLES[DEFAULT_STYLE];
+  const preset = DECODE_STYLES[variant];
+  if (preset) return preset;
+  warnOnce(`Unknown variant "${String(variant)}". Falling back to "${DEFAULT_STYLE}".`);
+  return DECODE_STYLES[DEFAULT_STYLE];
+}
+
+const warned = new Set<string>();
+
+function warnOnce(message: string): void {
+  if (warned.has(message)) return;
+  warned.add(message);
+  console.warn(`[glitch-decode] ${message}`);
+}
 
 export function lookFor(preset: StylePreset): RollLook {
   return {

@@ -12,9 +12,9 @@ export type GlitchDecodeTextProps = GlitchDecodeOptions & {
   style?: DecodeStyleId;
   /** 0–1 bloom strength on the scramble zone. Defaults from the style preset. */
   glow?: number;
+  /** Occasional sideways tear through a line. Defaults from the style preset. */
+  splitGlitch?: boolean;
   className?: string;
-  /** Fires once the scramble has cleared after `streamComplete`. */
-  onSettled?: () => void;
 };
 
 type Box = {
@@ -29,20 +29,19 @@ type Box = {
 function layoutKey(segments: GlitchSegment[]): string {
   let key = "";
   for (const segment of segments) {
-    if (segment.type === "text") key += `t:${segment.text}\n`;
-    else if (segment.type === "scramble") key += `s:${segment.text}\n`;
-    else key += `c:${segment.label}\n`;
+    if (segment.type === "chip") key += `c:${segment.label}\n`;
+    else key += `${segment.type.charAt(0)}:${segment.text}\n`;
   }
   return key;
 }
 
+/** Spaces count, because a one-character caret can land on one. */
 function visibleScrambleCount(segments: GlitchSegment[]): number {
   let count = 0;
   for (const segment of segments) {
     if (segment.type !== "scramble") continue;
-    for (let i = 0; i < segment.text.length; i += 1) {
-      const ch = segment.text.charAt(i);
-      if (ch !== " " && ch !== "\n" && ch !== "\t") count += 1;
+    for (const cell of segment.cells) {
+      if (cell.real !== "\n" && cell.real !== "\t") count += 1;
     }
   }
   return count;
@@ -64,7 +63,7 @@ function placeSlices(segments: GlitchSegment[], boxes: Box[], slices: GlitchSlic
   const byGlobal: Array<Box | undefined> = [];
   for (const segment of segments) {
     if (segment.type !== "scramble") continue;
-    for (let index = 0; index < segment.text.length; index += 1) {
+    for (let index = 0; index < segment.cells.length; index += 1) {
       byGlobal.push(boxes.find((box) => box.id === segment.id && box.index === index));
     }
   }
@@ -126,9 +125,14 @@ export function GlitchDecodeText({
   reducedMotion,
   streamComplete,
   resetKey,
+  animate,
+  maxLagMs,
+  chips,
+  seed,
 }: GlitchDecodeTextProps) {
   const { segments, slices, settled, settledText, reducedMotion: motionOff } = useGlitchDecode(text, {
-    style: decodeStyle,
+    variant: decodeStyle,
+    onSettled,
     lines,
     charIntervalMs,
     scrambleWidth,
@@ -138,6 +142,10 @@ export function GlitchDecodeText({
     reducedMotion,
     streamComplete,
     resetKey,
+    animate,
+    maxLagMs,
+    chips,
+    seed,
   });
   const containerRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -149,17 +157,13 @@ export function GlitchDecodeText({
   const scrambleRefs = useRef(new Map<number, HTMLSpanElement>());
   const [boxes, setBoxes] = useState<Box[]>([]);
   const key = layoutKey(segments);
+  const segmentsRef = useRef(segments);
+  useLayoutEffect(() => {
+    segmentsRef.current = segments;
+  });
   const scrambleCount = visibleScrambleCount(segments);
   const measured = scrambleCount === 0 || boxes.length > 0;
   const glowAmount = Math.min(1, Math.max(0, glow ?? preset.glow));
-
-  const onSettledRef = useRef(onSettled);
-  useLayoutEffect(() => {
-    onSettledRef.current = onSettled;
-  });
-  useEffect(() => {
-    if (settled) onSettledRef.current?.();
-  }, [settled, resetKey]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -177,15 +181,20 @@ export function GlitchDecodeText({
       const hostRect = host.getBoundingClientRect();
       const next: Box[] = [];
       const range = document.createRange();
-      for (const [id, node] of scrambleRefs.current) {
-        const textNode = node.firstChild;
+      for (const segment of segmentsRef.current) {
+        if (segment.type !== "scramble") continue;
+        const textNode = scrambleRefs.current.get(segment.id)?.firstChild;
         if (!textNode || textNode.nodeType !== Node.TEXT_NODE) continue;
-        const value = textNode.textContent ?? "";
-        for (let index = 0; index < value.length; index += 1) {
-          const ch = value.charAt(index);
-          if (ch === " " || ch === "\n" || ch === "\t") continue;
-          range.setStart(textNode, index);
-          range.setEnd(textNode, index + 1);
+        const id = segment.id;
+        // A cell is one visible character, but a Range counts code units, so track both.
+        let offset = 0;
+        for (let index = 0; index < segment.cells.length; index += 1) {
+          const ch = segment.cells[index]?.real ?? "";
+          const start = offset;
+          offset += ch.length;
+          if (ch === "\n" || ch === "\t") continue;
+          range.setStart(textNode, start);
+          range.setEnd(textNode, offset);
           const rect = range.getBoundingClientRect();
           if (rect.width === 0 && rect.height === 0) continue;
           next.push({
@@ -291,7 +300,14 @@ function renderSegments(
 ) {
   return segments.map((segment, index) => {
     if (segment.type === "text") {
-      return <span key={`t-${index}`}>{tightBreaks ? renderParagraphs(segment.text) : segment.text}</span>;
+      return <span key={`t-${segment.start}`}>{tightBreaks ? renderParagraphs(segment.text) : segment.text}</span>;
+    }
+    if (segment.type === "blank") {
+      return (
+        <span key={`b-${segment.start}`} className="glitch-blank">
+          {segment.text}
+        </span>
+      );
     }
     if (segment.type === "chip") {
       return (

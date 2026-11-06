@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { GlitchDecodeText, toPlainText, type DecodeStyleId } from "glitch-decode";
 import { ChevronIcon, CopyIcon, FollowIcon, RefreshIcon, ThumbIcon } from "./icons.tsx";
@@ -195,7 +193,7 @@ export function ChatCard({
   const [settledRun, setSettledRun] = useState(-1);
   const settled = settledRun === runId;
   const plain = toPlainText(reply.text);
-  const charIntervalMs = charIntervalFor(speed);
+  const charIntervalMs = charIntervalFor(style, speed);
 
   return (
     <article className="card" data-run={runId} aria-label="Chat">

@@ -5,11 +5,17 @@ import { EMPTY_CHROMA, FILL_GLYPH, chromaIdle, stepChroma, type ChromaStepOption
 import {
   buildChromaFrame,
   buildFrame,
+  commonPrefixLength,
   countChars,
+  graphemes,
   isSettled,
   liveScrambleWidth,
   parsePieces,
+  parseText,
+  safeChipHref,
+  sanitizeCharset,
   slideCells,
+  stableSource,
   stepSlices,
   toPlainText,
   type Cell,
@@ -18,7 +24,7 @@ import { CHROMA_PALETTE, CYBERPUNK_PALETTE, DECODE_STYLES, DEFAULT_STYLE } from 
 
 const chromaOptions: ChromaStepOptions = {
   lifeSteps: 6,
-  charset: CHROMA_CHARSET,
+  charset: sanitizeCharset(CHROMA_CHARSET),
   fills: CHROMA_PALETTE.slice(0, 2),
   sparks: false,
 };
@@ -103,11 +109,11 @@ const prev: Cell[] = [
   { real: "b", glyph: "B", highlight: null, tint: null },
   { real: "c", glyph: "C", highlight: null, tint: null },
 ];
-const slid = slideCells(prev, ["b", "c", "d"], "XYZ", 0, false);
+const slid = slideCells(prev, ["b", "c", "d"], ["X", "Y", "Z"], 0, false);
 assert.equal(slid[0]?.glyph, "B");
 assert.equal(slid[1]?.glyph, "C");
 assert.equal(slid[2]?.real, "d");
-assert.equal(slideCells(prev, ["a", "b", "c"], "XYZ", 0, false), prev);
+assert.equal(slideCells(prev, ["a", "b", "c"], ["X", "Y", "Z"], 0, false), prev);
 
 });
 
@@ -200,7 +206,7 @@ assert.equal(
 });
 
 test("stepChroma never makes whitespace live", () => {
-const gaps = parsePieces("ab cd\nef");
+const gaps = parseText("ab cd\nef");
 const first = stepChroma(EMPTY_CHROMA, gaps, 8, chromaOptions);
 assert.equal(first.seen, 8);
 assert.deepEqual(
@@ -215,7 +221,7 @@ for (const [index, cell] of first.cells) {
 
 });
 
-const longPieces = parsePieces("x".repeat(200));
+const longPieces = parseText("x".repeat(200));
 
 test("characters settle unevenly and then stop", () => {
 let draining = stepChroma(EMPTY_CHROMA, longPieces, 200, chromaOptions);
@@ -233,7 +239,7 @@ assert.equal(stepChroma(draining, longPieces, 200, chromaOptions), draining, "a 
 });
 
 test("flat blocks use the palette fills", () => {
-const fills = stepChroma(EMPTY_CHROMA, longPieces, 200, { ...chromaOptions, charset: FILL_GLYPH, lifeSteps: 40 });
+const fills = stepChroma(EMPTY_CHROMA, longPieces, 200, { ...chromaOptions, charset: [FILL_GLYPH], lifeSteps: 40 });
 const filled = [...fills.cells.values()].filter((cell) => cell.glyph === FILL_GLYPH);
 assert.ok(filled.length > 0);
 for (const cell of filled) {
@@ -244,7 +250,7 @@ for (const cell of filled) {
 
 test("settled characters flare up while streaming", () => {
 const sparkText = "ab cd ef gh ij kl mn op";
-const sparkPieces = parsePieces(sparkText);
+const sparkPieces = parseText(sparkText);
 let sparking = stepChroma(EMPTY_CHROMA, sparkPieces, 12, chromaOptions);
 let sparked = false;
 for (let step = 0; step < 400; step += 1) {
@@ -262,7 +268,7 @@ assert.equal(sparked, true, "settled characters flare back up while streaming");
 });
 
 test("chips blink once", () => {
-const chipPieces = parsePieces("ab{{x|y.co|#fff}}");
+const chipPieces = parseText("ab{{x|y.co|#fff}}");
 const phases: Array<string | undefined> = [];
 let blinking = EMPTY_CHROMA;
 for (let step = 0; step < 8; step += 1) {
@@ -271,7 +277,104 @@ for (let step = 0; step < 8; step += 1) {
 }
 assert.deepEqual(phases.slice(0, 7), ["split", "hidden", "split", "hidden", "split", "split", undefined]);
 assert.equal(phases[7], undefined, "a chip only blinks once");
-const chipFrame = buildChromaFrame(chipPieces, 2, new Map(), new Map([[2, "hidden"]]));
+const chipFrame = buildChromaFrame(chipPieces.pieces, 2, new Map(), new Map([[2, "hidden"]]));
 const hiddenChip = chipFrame.find((segment) => segment.type === "chip");
 assert.equal(hiddenChip?.type === "chip" ? hiddenChip.phase : "", "hidden");
+});
+
+test("template syntax stays literal", () => {
+  for (const text of ["Use {{ name|upper }} in Jinja", "Vue filter: {{ price | currency }}", "{{ a|b|c }}", "{{a|b}}", "{{a|b|red}}"]) {
+    assert.equal(toPlainText(text), text);
+    assert.equal(parsePieces(text).some((piece) => piece.kind === "chip"), false);
+  }
+});
+
+test("chips: false turns markers off", () => {
+  assert.equal(toPlainText("{{a|b|#fff}}", false), "{{a|b|#fff}}");
+  assert.equal(stableSource("hi {{a", false, false), "hi {{a");
+});
+
+test("a chip can carry a link", () => {
+  const [chip] = parsePieces("{{☕|roastlog.co|#1f8f4e|https://roastlog.co/guide}}");
+  assert.ok(chip?.kind === "chip");
+  assert.equal(chip.href, "https://roastlog.co/guide");
+  assert.equal(safeChipHref(chip.href), "https://roastlog.co/guide");
+  assert.equal(safeChipHref("javascript:alert(1)"), undefined);
+  assert.equal(safeChipHref("data:text/html,x"), undefined);
+  assert.equal(safeChipHref("not a url"), undefined);
+});
+
+test("chips passed as data land at their position", () => {
+  const parsed = parseText("Hello world", [
+    { at: 20, emoji: "c", label: "late", color: "#000" },
+    { at: 5, emoji: "a", label: "mid", color: "#000" },
+  ]);
+  assert.deepEqual(parsed.chips.map((item) => item.label), ["mid", "late"]);
+  assert.equal(parsed.chips[0]?.at, 5);
+  assert.equal(parsed.pieces[5]?.kind, "chip");
+});
+
+test("stableSource holds back what could still change", () => {
+  const samples = [
+    "See {{☕|roastlog.co|#1f8f4e}} ok",
+    "{{a|b|#fff}}{{c|d|#000}}",
+    "Use {{ name|upper }} in Jinja",
+    "{{☕|site|#fff|https://a.co/x}} done",
+  ];
+  for (const sample of samples) {
+    let count = 0;
+    for (let end = 1; end <= sample.length; end += 1) {
+      const stable = stableSource(sample.slice(0, end), false);
+      const next = countChars(parsePieces(stable));
+      assert.ok(next >= count, `count dropped at ${JSON.stringify(sample.slice(0, end))}`);
+      count = next;
+      if (!sample.includes("{{ ")) assert.equal(toPlainText(stable).includes("{"), false, stable);
+    }
+  }
+});
+
+test("a stray {{ does not stall the reveal", () => {
+  assert.equal(stableSource("cost is {{ five", false), "cost is {{ five");
+  assert.equal(stableSource("a{{b", false), "a");
+  const long = `a{{${"b".repeat(600)}`;
+  assert.equal(stableSource(long, false), long);
+  assert.equal(stableSource("no marker {{not closed", true), "no marker {{not closed");
+});
+
+test("graphemes keeps visible characters whole", () => {
+  assert.deepEqual(graphemes("ab"), ["a", "b"]);
+  assert.deepEqual(graphemes("a👨‍👩‍👧b"), ["a", "👨‍👩‍👧", "b"]);
+  assert.deepEqual(graphemes("🇵🇹🇧🇷"), ["🇵🇹", "🇧🇷"]);
+  assert.deepEqual(graphemes("cafe\u0301s"), ["c", "a", "f", "e\u0301", "s"]);
+  assert.deepEqual(graphemes("1\ufe0f\u20e3 x"), ["1\ufe0f\u20e3", " ", "x"]);
+  assert.equal(countChars(parsePieces("👨‍👩‍👧🇵🇹")), 2);
+  assert.deepEqual(sanitizeCharset("🔥⚡✨🔥 "), ["🔥", "⚡", "✨"]);
+});
+
+test("commonPrefixLength compares whole pieces", () => {
+  const shared = (a: string, b: string) => commonPrefixLength(parsePieces(a), parsePieces(b));
+  assert.equal(shared("Searching web", "Searching files"), 10);
+  assert.equal(shared("ab{{x|y|#fff}}cd", "ab{{x|y|#fff}}ce"), 3);
+  assert.equal(shared("ab{{x|y|#fff}}cd", "ab{{x|z|#fff}}cd"), 2);
+});
+
+test("finished text splits on fixed boundaries, never inside a paragraph gap", () => {
+  const body = "x".repeat(255);
+  const frame = buildFrame(parsePieces(`${body}\n\n${"y".repeat(600)}`), 800, 0, true, false, []);
+  const blocks = frame.filter((segment) => segment.type === "text");
+  assert.ok(blocks.length >= 3);
+  assert.equal(blocks.map((segment) => (segment.type === "text" ? segment.text : "")).join("").length, 800);
+  for (const block of blocks) {
+    if (block.type !== "text") continue;
+    assert.equal(block.text.endsWith("\n") && !block.text.endsWith("\n\n"), false);
+    if (block.start > 0) assert.equal(block.start % 256, 0);
+  }
+});
+
+test("a preset owns its speed, and Chroma plays at the tuned one", () => {
+  assert.equal(DECODE_STYLES.chroma.charIntervalMs, 11);
+  assert.equal(DECODE_STYLES.chroma.scrambleIntervalMs, 50);
+  for (const id of ["cyberpunk", "classic", "terminal", "soft", "typewriter"] as const) {
+    assert.equal(DECODE_STYLES[id].charIntervalMs, 16);
+  }
 });

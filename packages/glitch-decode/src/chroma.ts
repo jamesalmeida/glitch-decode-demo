@@ -1,7 +1,10 @@
-import { isGap, type Cell, type Piece } from "./engine.ts";
+import { isGap, type Cell, type ParsedText, type Random } from "./engine.ts";
 
 /** The scramble changes 20 times a second, not on every display frame. */
 export const CHROMA_STEP_MS = 50;
+
+/** How many characters one jump can make live, as a multiple of the scramble width. */
+const BURST_WIDTHS = 3;
 
 /** Charset entries painted as a dither block rather than text, sparsest first. */
 export const SHADE_GLYPHS = "░▒▓";
@@ -13,9 +16,9 @@ const CHIP_BLINK_STEPS = 5;
 const CHIP_TOTAL_STEPS = 6;
 
 /** How far behind the head a settled character can flare back up. */
-const SPARK_REACH = 90;
-const SPARK_LIMIT = 3;
-const SPARK_CHANCE = 0.35;
+export const SPARK_REACH = 90;
+export const SPARK_LIMIT = 3;
+export const SPARK_CHANCE = 0.35;
 const SPARK_MIN_STEPS = 4;
 const SPARK_EXTRA_STEPS = 6;
 
@@ -37,12 +40,25 @@ export type ChromaState = {
 export type ChromaStepOptions = {
   /** Average steps a character stays live after the head passes it. */
   lifeSteps: number;
-  charset: string;
+  charset: readonly string[];
   /** Colors for `FILL_GLYPH`. */
   fills: readonly string[];
   /** Let settled characters flare back up. Turn off once the stream has ended. */
   sparks: boolean;
+  /** Defaults to `SPARK_CHANCE`. */
+  sparkChance?: number;
+  /** Defaults to `SPARK_LIMIT`. */
+  sparkLimit?: number;
+  /** Most characters one step can make live, so a big jump stays cheap. Defaults to no limit. */
+  burstLimit?: number;
+  /** Defaults to `Math.random`. */
+  random?: Random;
 };
+
+/** The largest live burst for a scramble width. */
+export function burstLimitFor(scrambleWidth: number): number {
+  return Math.max(1, Math.round(scrambleWidth * BURST_WIDTHS));
+}
 
 export const EMPTY_CHROMA: ChromaState = {
   seen: 0,
@@ -56,36 +72,36 @@ export function chromaIdle(state: ChromaState): boolean {
   return state.live.size === 0 && state.chips.size === 0;
 }
 
-function noiseCell(real: string, options: ChromaStepOptions): Cell {
-  const glyph = options.charset.charAt(Math.floor(Math.random() * options.charset.length));
+function noiseCell(real: string, options: ChromaStepOptions, random: Random): Cell {
+  const glyph = options.charset[Math.floor(random() * options.charset.length)] ?? real;
   if (glyph !== FILL_GLYPH || options.fills.length === 0) {
     return { real, glyph, highlight: null, tint: null, chroma: true };
   }
-  const bg = options.fills[Math.floor(Math.random() * options.fills.length)] ?? "#d2fc36";
+  const bg = options.fills[Math.floor(random() * options.fills.length)] ?? "#d2fc36";
   return { real, glyph, highlight: { bg, fg: bg }, tint: null, chroma: true };
 }
 
 /** Sparse at the head, noise through the middle, the real letter by the end. */
-function rollLive(real: string, char: LiveChar, options: ChromaStepOptions): Cell {
-  if (char.spark) return noiseCell(real, options);
+function rollLive(real: string, char: LiveChar, options: ChromaStepOptions, random: Random): Cell {
+  if (char.spark) return noiseCell(real, options, random);
   const progress = char.age / char.life;
-  if (Math.random() < 0.6 - progress * 2.6) {
+  if (random() < 0.6 - progress * 2.6) {
     return { real, glyph: " ", highlight: null, tint: null, chroma: true };
   }
-  if (Math.random() < (progress - 0.45) / 0.45) {
+  if (random() < (progress - 0.45) / 0.45) {
     return { real, glyph: real, highlight: null, tint: null, chroma: true };
   }
-  return noiseCell(real, options);
+  return noiseCell(real, options, random);
 }
 
-function spawnSpark(live: Map<number, LiveChar>, text: string, cursor: number): void {
+function spawnSpark(live: Map<number, LiveChar>, chars: readonly string[], cursor: number, random: Random): void {
   const low = Math.max(0, cursor - SPARK_REACH);
   const range = cursor - low;
   if (range <= 0) return;
   for (let attempt = 0; attempt < 6; attempt += 1) {
-    const index = low + Math.floor(Math.random() * range);
-    if (live.has(index) || isGap(text.charAt(index))) continue;
-    const life = SPARK_MIN_STEPS + Math.floor(Math.random() * SPARK_EXTRA_STEPS);
+    const index = low + Math.floor(random() * range);
+    if (live.has(index) || isGap(chars[index] ?? " ")) continue;
+    const life = SPARK_MIN_STEPS + Math.floor(random() * SPARK_EXTRA_STEPS);
     live.set(index, { age: 0, life, spark: true });
     return;
   }
@@ -97,12 +113,14 @@ function spawnSpark(live: Map<number, LiveChar>, text: string, cursor: number): 
  */
 export function stepChroma(
   prev: ChromaState,
-  pieces: Piece[],
+  parsed: ParsedText,
   cursor: number,
   options: ChromaStepOptions,
 ): ChromaState {
   if (cursor === prev.seen && chromaIdle(prev) && !options.sparks) return prev;
 
+  const random = options.random ?? Math.random;
+  const { chars } = parsed;
   const live = new Map<number, LiveChar>();
   let sparks = 0;
   for (const [index, char] of prev.live) {
@@ -111,36 +129,57 @@ export function stepChroma(
     if (char.spark) sparks += 1;
   }
 
-  let text = "";
   const chipAges = new Map<number, number>();
   const chips = new Map<number, ChipPhase>();
-  for (const piece of pieces) {
-    if (piece.kind === "char") {
-      text += piece.ch;
-      continue;
-    }
-    if (cursor < piece.at) continue;
-    const prior = prev.chipAges.get(piece.at);
+  for (const chip of parsed.chips) {
+    if (cursor < chip.at) continue;
+    const prior = prev.chipAges.get(chip.at);
     const age = prior === undefined ? 0 : Math.min(prior + 1, CHIP_TOTAL_STEPS);
-    chipAges.set(piece.at, age);
-    if (age < CHIP_BLINK_STEPS) chips.set(piece.at, age % 2 === 1 ? "hidden" : "split");
-    else if (age < CHIP_TOTAL_STEPS) chips.set(piece.at, "split");
+    chipAges.set(chip.at, age);
+    if (age < CHIP_BLINK_STEPS) chips.set(chip.at, age % 2 === 1 ? "hidden" : "split");
+    else if (age < CHIP_TOTAL_STEPS) chips.set(chip.at, "split");
   }
 
-  for (let index = prev.seen; index < cursor; index += 1) {
-    if (isGap(text.charAt(index))) continue;
-    const life = Math.max(3, Math.round(options.lifeSteps * (0.5 + Math.random())));
+  // Past a burst the skipped characters just appear settled, so a big jump never builds thousands of cells.
+  const burst = options.burstLimit ?? Number.POSITIVE_INFINITY;
+  const room = Math.max(0, burst * 2 - live.size);
+  const firstLive = Math.max(prev.seen, cursor - Math.min(burst, room));
+  for (let index = firstLive; index < cursor; index += 1) {
+    if (isGap(chars[index] ?? " ")) continue;
+    const life = Math.max(3, Math.round(options.lifeSteps * (0.5 + random())));
     live.set(index, { age: 0, life, spark: false });
   }
 
-  if (options.sparks && sparks < SPARK_LIMIT && Math.random() < SPARK_CHANCE) {
-    spawnSpark(live, text, prev.seen);
+  const sparkLimit = options.sparkLimit ?? SPARK_LIMIT;
+  if (options.sparks && sparks < sparkLimit && random() < (options.sparkChance ?? SPARK_CHANCE)) {
+    spawnSpark(live, chars, prev.seen, random);
   }
 
   const cells = new Map<number, Cell>();
   for (const [index, char] of live) {
-    cells.set(index, rollLive(text.charAt(index), char, options));
+    cells.set(index, rollLive(chars[index] ?? " ", char, options, random));
   }
 
   return { seen: cursor, live, cells, chipAges, chips };
+}
+
+/** Lowest character still decoding for the first time. Sparks do not count. */
+export function firstUnsettled(state: ChromaState, cursor: number): number {
+  let lowest = cursor;
+  for (const [index, char] of state.live) {
+    if (!char.spark && index < lowest) lowest = index;
+  }
+  return lowest;
+}
+
+/** Forget everything at or past `index`, for text that was rewritten from there. */
+export function rewindChroma(state: ChromaState, index: number): ChromaState {
+  const keep = <T,>(map: ReadonlyMap<number, T>) => new Map([...map].filter(([at]) => at < index));
+  return {
+    seen: Math.min(state.seen, index),
+    live: keep(state.live),
+    cells: keep(state.cells),
+    chipAges: keep(state.chipAges),
+    chips: keep(state.chips),
+  };
 }

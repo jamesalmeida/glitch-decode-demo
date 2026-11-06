@@ -19,7 +19,7 @@ type ControlsProps = {
 };
 
 export function Controls({ settings, onChange, onStyle, onReplay }: ControlsProps) {
-  const ms = charIntervalFor(settings.speed);
+  const ms = charIntervalFor(settings.style, settings.speed);
   const mode = DECODE_STYLES[settings.style].mode;
   const charsetMatters = mode === "chroma" || mode === "bars" || mode === "glyphs";
   return (
@@ -33,11 +33,11 @@ export function Controls({ settings, onChange, onStyle, onReplay }: ControlsProp
             const preset = DECODE_STYLES[id];
             return (
               <button
-                key={preset.id}
+                key={id}
                 type="button"
                 className="style-btn"
-                aria-pressed={settings.style === preset.id}
-                onClick={() => onStyle(preset.id)}
+                aria-pressed={settings.style === id}
+                onClick={() => onStyle(id)}
               >
                 <span>{preset.label}</span>
                 <span className="swatches" aria-hidden="true">

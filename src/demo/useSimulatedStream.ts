@@ -1,5 +1,4 @@
-"use client";
-
+import { DECODE_STYLES, type DecodeStyleId } from "glitch-decode";
 import { useEffect, useState, type RefObject } from "react";
 
 type StreamState = {
@@ -8,9 +7,9 @@ type StreamState = {
   done: boolean;
 };
 
-/** At 1× the reveal keeps up with bursts of roughly 90 characters a second. */
-export function charIntervalFor(speed: number): number {
-  return Math.round(11 / Math.max(0.25, speed));
+/** 1× is the speed the preset was tuned at. */
+export function charIntervalFor(style: DecodeStyleId, speed: number): number {
+  return Math.round(DECODE_STYLES[style].charIntervalMs / Math.max(0.25, speed));
 }
 
 function chunkSize(source: string, index: number): number {

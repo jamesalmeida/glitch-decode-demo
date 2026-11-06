@@ -8,7 +8,7 @@ import { DECODE_STYLES, DEFAULT_STYLE, type DecodeStyleId } from "glitch-decode"
 const INITIAL_PRESET = DECODE_STYLES[DEFAULT_STYLE];
 
 const INITIAL_SETTINGS: DecodeSettings = {
-  style: INITIAL_PRESET.id,
+  style: DEFAULT_STYLE,
   speed: 1,
   scrambleWidth: INITIAL_PRESET.scrambleWidth,
   glow: INITIAL_PRESET.glow,
