@@ -539,6 +539,17 @@ function rollOne(
   return { real, glyph, highlight: null, tint };
 }
 
+/** One rolled cell away from the head. */
+export function rollCell(
+  real: string,
+  charset: readonly string[],
+  chance: number,
+  look: RollLook = CLASSIC_LOOK,
+  random: Random = Math.random,
+): Cell {
+  return rollOne(real, charset, chance, false, look, random);
+}
+
 export function rollCells(
   chars: string[],
   charset: readonly string[],

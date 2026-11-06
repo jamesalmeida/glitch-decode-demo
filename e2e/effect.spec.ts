@@ -232,3 +232,32 @@ test("on a white page the scramble is readable", async ({ page }) => {
     }
   }
 });
+
+test("hovering does not resize a trigger element", async ({ page }) => {
+  await mount(page, { text: "Hover me please", trigger: "hover", variant: "classic", as: "span" as "div" });
+  const root = page.locator(".glitch-decode");
+  const before = await root.boundingBox();
+  await root.hover();
+  await expect(page.locator(".glitch-cell").first()).toBeVisible();
+  const during = await root.boundingBox();
+  expect(during?.width).toBe(before?.width);
+  expect(during?.height).toBe(before?.height);
+});
+
+test("a replay in reserved space does not change the size", async ({ page }) => {
+  await mount(page, { text: SAMPLE, trigger: "inView", variant: "chroma" });
+  const root = page.locator(".glitch-decode");
+  await page.waitForSelector(".glitch-cell");
+  const during = await root.boundingBox();
+  await page.waitForFunction(() => document.querySelector("[data-settled='true']"));
+  const after = await root.boundingBox();
+  expect(during?.height).toBe(after?.height);
+});
+
+test("morphing a status label keeps its height and resolves", async ({ page }) => {
+  await mount(page, { text: "Searching the web", transition: "morph", variant: "terminal", animate: false });
+  await page.evaluate(() => window.setProps({ text: "Reading 3 sources", animate: true }));
+  await expect(page.locator(".glitch-cell").first()).toBeVisible();
+  await expect(page.locator(".glitch-layer")).toHaveText("Reading 3 sources");
+  await page.waitForFunction(() => document.querySelector("[data-settled='true']"));
+});

@@ -422,3 +422,167 @@ test("reset starts over, and the same seed repeats exactly", () => {
   assert.equal(decoder.getSnapshot().revealed, 0);
   assert.deepEqual(play(), first);
 });
+
+describe("morph", () => {
+  const status = (variant: DecodeStyleId) => createDecoder({ variant, text: "Searching the web", transition: "morph", seed: 3 });
+
+  test.each(["chroma", "cyberpunk", "classic", "terminal", "soft"] as const)("%s turns one string into another in place", (variant) => {
+    const decoder = status(variant);
+    runUntilSettled(decoder);
+    assert.equal(decoder.getSnapshot().settled, true, "streamComplete defaults to true");
+    decoder.setText("Searching files");
+    const snapshot = decoder.getSnapshot();
+    assert.equal(snapshot.settled, false);
+    const text = snapshot.segments.map(segmentText).join("");
+    assert.ok(text.startsWith("Searching files"), "the new text is in the layout at once");
+    assert.ok(live(snapshot) >= 5);
+    const head = snapshot.segments[0];
+    assert.ok(head?.type === "text" && head.text === "Searching ", "the shared start stays still");
+    runUntilSettled(decoder);
+    assert.equal(shown(decoder.getSnapshot()), "Searching files");
+    assert.equal(live(decoder.getSnapshot()), 0);
+  });
+
+  test("a shorter string shrinks out", () => {
+    const decoder = status("classic");
+    runUntilSettled(decoder);
+    decoder.setText("Done");
+    assert.ok(shown(decoder.getSnapshot()).length > 4, "the old tail is still dissolving");
+    runUntilSettled(decoder);
+    assert.equal(shown(decoder.getSnapshot()), "Done");
+  });
+
+  test("reduced motion just swaps the text", () => {
+    const decoder = createDecoder({ text: "One", transition: "morph", reducedMotion: true });
+    decoder.setText("Two");
+    assert.equal(decoder.getSnapshot().settled, true);
+    assert.equal(shown(decoder.getSnapshot()), "Two");
+  });
+
+  test("scramble resolves the current text without blanking it", () => {
+    const decoder = createDecoder({ variant: "classic", text: "Hover me", animate: false });
+    decoder.scramble();
+    const snapshot = decoder.getSnapshot();
+    assert.equal(snapshot.settled, false);
+    assert.equal(shown(snapshot), "Hover me");
+    assert.ok(live(snapshot) > 0);
+    runUntilSettled(decoder);
+    assert.equal(decoder.getSnapshot().settled, true);
+    assert.equal(live(decoder.getSnapshot()), 0);
+  });
+});
+
+describe("waiting", () => {
+  test("a placeholder scrambles until the first text, then hands over", () => {
+    const clock = fakeScheduler();
+    const decoder = createDecoder({ variant: "classic", placeholder: "Thinking" }, clock.scheduler);
+    decoder.start();
+    assert.equal(decoder.getSnapshot().phase, "waiting");
+    assert.equal(shown(decoder.getSnapshot()), "Thinking");
+    const first = JSON.stringify(decoder.getSnapshot().segments);
+    for (let frame = 0; frame < 20; frame += 1) clock.tick();
+    assert.equal(clock.pending(), true);
+    assert.notEqual(JSON.stringify(decoder.getSnapshot().segments), first, "it keeps rolling");
+    assert.equal(decoder.getSnapshot().settled, false);
+
+    decoder.setText("Hello there");
+    decoder.finish();
+    assert.equal(decoder.getSnapshot().phase, "decoding");
+    assert.ok(shown(decoder.getSnapshot()).includes("Think"), "the placeholder dissolves, it does not snap away");
+    for (let frame = 0; frame < 2_000 && !decoder.getSnapshot().settled; frame += 1) clock.tick();
+    assert.equal(shown(decoder.getSnapshot()), "Hello there");
+    decoder.stop();
+  });
+
+  test("placeholder: true is noise with no words", () => {
+    const decoder = createDecoder({ variant: "classic", placeholder: true });
+    assert.equal(decoder.getSnapshot().settledText, "");
+    assert.ok(live(decoder.getSnapshot()) > 0);
+  });
+
+  test("reduced motion shows the placeholder as plain text", () => {
+    const decoder = createDecoder({ placeholder: "Thinking", reducedMotion: true });
+    assert.deepEqual(decoder.getSnapshot().segments, [{ type: "text", text: "Thinking", start: 0 }]);
+    decoder.setText("Hi");
+    assert.equal(shown(decoder.getSnapshot()), "Hi");
+  });
+});
+
+describe("exiting", () => {
+  test.each(DECODE_STYLE_ORDER)("%s dissolves in about 400 ms and ends blank", (variant) => {
+    const decoder = createDecoder({ variant, text: "lorem ipsum ".repeat(300), animate: false });
+    decoder.setOptions({ exiting: true });
+    assert.equal(decoder.getSnapshot().phase, "exiting");
+    let elapsed = 0;
+    while (decoder.getSnapshot().phase === "exiting" && elapsed < 2_000) {
+      decoder.advance(16);
+      elapsed += 16;
+    }
+    assert.equal(decoder.getSnapshot().phase, "gone");
+    assert.ok(elapsed <= 450, String(elapsed));
+    assert.equal(shown(decoder.getSnapshot()), "");
+    assert.ok(decoder.getSnapshot().segments.some((segment) => segment.type === "blank"), "it keeps its space");
+  });
+
+  test("reduced motion skips straight to gone", () => {
+    const decoder = createDecoder({ text: "Hi", animate: false, reducedMotion: true });
+    decoder.setOptions({ exiting: true });
+    assert.equal(decoder.getSnapshot().phase, "gone");
+  });
+
+  test("cancelling brings the text back", () => {
+    const decoder = createDecoder({ text: "Hi there", animate: false });
+    decoder.setOptions({ exiting: true });
+    decoder.advance(100);
+    decoder.setOptions({ exiting: false });
+    assert.equal(decoder.getSnapshot().phase, "settled");
+    assert.equal(shown(decoder.getSnapshot()), "Hi there");
+  });
+});
+
+describe("intensity", () => {
+  test("1 changes nothing", () => {
+    const frames = (intensity?: number) => {
+      const decoder = createDecoder({ text: SENTENCE, seed: 5, intensity });
+      const out: string[] = [];
+      for (let frame = 0; frame < 80; frame += 1) {
+        decoder.advance(16);
+        out.push(JSON.stringify(decoder.getSnapshot().segments));
+      }
+      return out;
+    };
+    assert.deepEqual(frames(1), frames(undefined));
+  });
+
+  test.each(DECODE_STYLE_ORDER)("0 is a plain reveal in %s that still settles", (variant) => {
+    const decoder = createDecoder({ variant, text: SENTENCE, streamComplete: true, intensity: 0 });
+    for (let frame = 0; frame < 20; frame += 1) {
+      decoder.advance(16);
+      assert.equal(live(decoder.getSnapshot()), 0);
+    }
+    assert.ok(decoder.getSnapshot().revealed > 0);
+    runUntilSettled(decoder);
+    assert.equal(shown(decoder.getSnapshot()), SENTENCE);
+  });
+
+  test.each(["chroma", "cyberpunk", "classic"] as const)("lower is calmer in %s", (variant) => {
+    const activity = (intensity: number) => {
+      const decoder = createDecoder({ variant, text: SENTENCE.repeat(3), seed: 1, intensity, maxLagMs: Number.POSITIVE_INFINITY });
+      let cells = 0;
+      for (let frame = 0; frame < 200; frame += 1) {
+        decoder.advance(16);
+        cells += live(decoder.getSnapshot());
+      }
+      return cells;
+    };
+    assert.ok(activity(0.3) < activity(1) * 0.85);
+  });
+});
+
+test("reserveSpace keeps the unrevealed text in the layout", () => {
+  const decoder = createDecoder({ variant: "classic", text: "Decode the {{x|y|#fff}} future", reserveSpace: true, streamComplete: true });
+  const blank = decoder.getSnapshot().segments.filter((segment) => segment.type !== "chip").map((segment) => (segment.type === "blank" ? segment.text : ""));
+  assert.equal(blank.join(""), "Decode the  future");
+  const chip = decoder.getSnapshot().segments.find((segment) => segment.type === "chip");
+  assert.equal(chip?.type === "chip" ? chip.phase : "", "hidden");
+});

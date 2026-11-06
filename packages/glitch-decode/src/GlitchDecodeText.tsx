@@ -20,12 +20,13 @@ import { bandClip, clipOutBands, type SplitKind } from "./paint/geometry.ts";
 import { useCellBoxes } from "./paint/useCellBoxes.ts";
 import { useLineTear } from "./paint/useLineTear.ts";
 import { mulberry32 } from "./random.ts";
-import type { GlitchDecodeOptions } from "./types.ts";
+import { scaleForIntensity } from "./styles.ts";
+import type { GlitchDecodeOptions, GlitchTrigger } from "./types.ts";
 import { useAnnouncer, type AnnounceMode } from "./useAnnouncer.ts";
 import { useGlitchDecode } from "./useGlitchDecode.ts";
 
 /** Drive a reply from outside React's render cycle. */
-export type GlitchDecodeHandle = Pick<Decoder, "append" | "finish" | "skip" | "replay">;
+export type GlitchDecodeHandle = Pick<Decoder, "append" | "finish" | "skip" | "replay" | "scramble">;
 
 type OwnProps = GlitchDecodeOptions & {
   /**
@@ -81,6 +82,38 @@ function useSelectionWatch(
   }, [rootRef, watch, onChange]);
 }
 
+/** Play when the trigger says so. Reduced motion turns every trigger into a no-op, and the text just stays. */
+function useTrigger(
+  rootRef: { current: HTMLElement | null },
+  trigger: GlitchTrigger,
+  decoder: Decoder,
+  motionOff: boolean,
+): void {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || motionOff) return;
+    if (trigger === "hover") {
+      const play = () => {
+        if (decoder.getSnapshot().settled) decoder.scramble();
+      };
+      root.addEventListener("pointerenter", play);
+      root.addEventListener("focusin", play);
+      return () => {
+        root.removeEventListener("pointerenter", play);
+        root.removeEventListener("focusin", play);
+      };
+    }
+    if (trigger !== "inView" || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      decoder.replay();
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [rootRef, trigger, decoder, motionOff]);
+}
+
 function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: ForwardedRef<HTMLElement>) {
   const {
     as,
@@ -108,6 +141,13 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
     chips,
     seed,
     sparks,
+    intensity,
+    transition,
+    placeholder,
+    exiting,
+    onExited,
+    reserveSpace,
+    trigger = "mount",
     announce = "sentences",
     renderChip,
     handleRef,
@@ -137,12 +177,20 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
     chips,
     seed,
     sparks: sparks === false || selecting ? false : undefined,
+    intensity,
+    transition,
+    placeholder,
+    exiting,
+    onExited,
+    reserveSpace,
+    trigger,
     onSettled,
     onProgress,
   });
-  const { decoder, preset, segments, slices, settled, settledText, reducedMotion: motionOff } = decoded;
+  const { decoder, preset, segments, slices, settled, settledText, phase, reducedMotion: motionOff } = decoded;
 
   useSelectionWatch(rootRef, !settled, setSelecting);
+  useTrigger(rootRef, trigger, decoder, motionOff);
   useImperativeHandle(
     handleRef,
     () => ({
@@ -150,13 +198,15 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
       finish: decoder.finish,
       skip: decoder.skip,
       replay: decoder.replay,
+      scramble: decoder.scramble,
     }),
     [decoder],
   );
 
   const flowRef = useRef<HTMLElement | null>(null);
   const layerRef = useRef<HTMLElement | null>(null);
-  const splitOn = (splitGlitch ?? preset.splitGlitch) && !motionOff && !settled;
+  const tuning = scaleForIntensity(intensity);
+  const splitOn = (splitGlitch ?? preset.splitGlitch) && !motionOff && !settled && tuning.tearRate > 0;
   const splitKind: SplitKind = preset.mode === "chroma" ? "tear" : "nudge";
   const random = useMemo(
     () => (seed === undefined ? Math.random : mulberry32(seed + 1)),
@@ -164,12 +214,17 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
     // oxlint-disable-next-line react/exhaustive-deps
     [seed, resetKey],
   );
-  const bands = useLineTear(flowRef, layerRef, splitOn, { kind: splitKind, random });
+  const bands = useLineTear(flowRef, layerRef, splitOn, {
+    kind: splitKind,
+    random,
+    rate: tuning.tearRate || 1,
+    reach: tuning.tearReach,
+  });
   const { boxes, measured, register } = useCellBoxes(flowRef, segments);
-  const { sentences, exposed } = useAnnouncer(settled, settledText, announce);
+  const { sentences, exposed } = useAnnouncer(settled, settledText, announce, phase === "waiting");
 
   const tightBreaks = preset.mode === "chroma";
-  const glowAmount = Math.min(1, Math.max(0, glow ?? preset.glow));
+  const glowAmount = Math.min(1, Math.max(0, glow ?? preset.glow)) * tuning.glow;
   const rootClass = ["glitch-decode", className, measured ? "is-measured" : ""].filter(Boolean).join(" ");
 
   const cssVars = {
@@ -191,6 +246,7 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
       data-mode={preset.mode}
       data-glow={glowAmount < 0.04 ? "off" : "on"}
       data-settled={settled ? "true" : "false"}
+      data-phase={phase}
     >
       <span
         className="glitch-sr"

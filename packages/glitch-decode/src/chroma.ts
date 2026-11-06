@@ -94,6 +94,11 @@ function rollLive(real: string, char: LiveChar, options: ChromaStepOptions, rand
   return noiseCell(real, options, random);
 }
 
+/** A cell for a character `progress` of the way through decoding, 0 to 1. */
+export function chromaCell(real: string, progress: number, options: ChromaStepOptions, random: Random): Cell {
+  return rollLive(real, { age: progress, life: 1, spark: false }, options, random);
+}
+
 function spawnSpark(live: Map<number, LiveChar>, chars: readonly string[], cursor: number, random: Random): void {
   const low = Math.max(0, cursor - SPARK_REACH);
   const range = cursor - low;

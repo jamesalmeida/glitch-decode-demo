@@ -1,13 +1,25 @@
-import { EMPTY_CHROMA, burstLimitFor, chromaIdle, firstUnsettled, rewindChroma, stepChroma } from "./chroma.ts";
+import {
+  EMPTY_CHROMA,
+  burstLimitFor,
+  chromaCell,
+  chromaIdle,
+  firstUnsettled,
+  rewindChroma,
+  stepChroma,
+  type ChromaStepOptions,
+} from "./chroma.ts";
 import {
   buildChromaFrame,
   buildFrame,
   commonPrefixLength,
+  graphemes,
+  isGap,
   liveScrambleWidth,
   parseText,
   plainFrame,
   plainPrefix,
   plainCells,
+  rollCell,
   sanitizeCharset,
   scrambleSlice,
   shiftSlices,
@@ -26,8 +38,8 @@ import {
   type SliceIds,
 } from "./engine.ts";
 import { mulberry32 } from "./random.ts";
-import { lookFor, resolveLook, type StyleMode, type StylePreset } from "./styles.ts";
-import type { DecoderOptions } from "./types.ts";
+import { lookFor, resolveLook, scaleForIntensity, type IntensityTuning, type StyleMode, type StylePreset } from "./styles.ts";
+import type { DecodePhase, DecoderOptions } from "./types.ts";
 
 /** What drives the animation. Pass your own to run the reveal on a fake clock. */
 export type Scheduler = {
@@ -49,6 +61,7 @@ export type DecoderSnapshot = {
   revealed: number;
   /** Characters received so far. */
   total: number;
+  phase: DecodePhase;
 };
 
 export type Decoder = {
@@ -65,6 +78,8 @@ export type Decoder = {
   skip(): void;
   /** Play the current text from the start, even with `animate: false`. */
   replay(): void;
+  /** Scramble the current text where it stands and let it resolve, with no blank moment. */
+  scramble(): void;
   /** Move the animation forward by this many milliseconds. Returns true if anything changed. */
   advance(dtMs: number): boolean;
   subscribe(listener: () => void): () => void;
@@ -83,6 +98,13 @@ const MAX_FRAME_MS = 48;
 const FIRST_FRAME_MS = 16;
 const MIN_CHAR_INTERVAL_MS = 4;
 const MIN_ROLL_MS = 16;
+
+/** A row of noise has no words, and a figure space keeps it the width of real characters. */
+const NOISE_ROW = "\u2007".repeat(10);
+/** Nobody wants to wait for a reply to leave. */
+const EXIT_MS = 400;
+/** Where a placeholder sits in the decode, so it stays noisy without ever resolving. */
+const WAITING_PROGRESS = 0.3;
 
 const NO_CELLS: Cell[] = [];
 const NO_SLICES: GlitchSlice[] = [];
@@ -104,26 +126,40 @@ type Config = {
   animate: boolean;
   sparks: boolean;
   chips: NonNullable<DecoderOptions["chips"]>;
+  tuning: IntensityTuning;
+  morph: boolean;
+  reserve: boolean;
+  placeholder: string;
 };
 
 function resolveConfig(options: DecoderOptions): Config {
   const preset = resolveLook(options.variant, options.colorScheme, options.palette);
+  const tuning = scaleForIntensity(options.intensity);
+  const morph = options.transition === "morph" && preset.mode !== "typewriter";
+  const off = tuning.width === 0;
+  const placeholder = options.placeholder === true ? NOISE_ROW : options.placeholder || "";
   return {
     preset,
-    mode: preset.mode,
+    // With the scramble off, every style is the same plain reveal.
+    mode: off ? "glyphs" : preset.mode,
     interval: Math.max(MIN_CHAR_INTERVAL_MS, options.charIntervalMs ?? preset.charIntervalMs),
-    width: Math.max(0, options.scrambleWidth ?? preset.scrambleWidth),
+    width: Math.max(0, Math.round((options.scrambleWidth ?? preset.scrambleWidth) * tuning.width)),
     rollEvery: Math.max(MIN_ROLL_MS, options.scrambleIntervalMs ?? preset.scrambleIntervalMs),
     charset: sanitizeCharset(options.charset ?? preset.charset),
     chance: options.highlightChance ?? preset.highlightChance,
-    lines: options.lines ?? preset.lines,
+    lines: !off && (options.lines ?? preset.lines),
     look: lookFor(preset),
     maxLagMs: Math.max(1, options.maxLagMs ?? DEFAULT_MAX_LAG_MS),
-    streamComplete: options.streamComplete ?? false,
+    // Text that is morphing or not animated is whole, so there is no stream to wait for.
+    streamComplete: options.streamComplete ?? (options.transition === "morph" || options.animate === false),
     reducedMotion: options.reducedMotion ?? false,
     animate: options.animate ?? true,
     sparks: options.sparks ?? true,
     chips: options.chips ?? true,
+    tuning,
+    morph,
+    reserve: options.reserveSpace ?? false,
+    placeholder,
   };
 }
 
@@ -189,13 +225,40 @@ function rolledCells({ core, prev, chars, force }: WindowInput): Cell[] {
 
 const paintGlyphs: WindowPainter = (input) => ({ cells: rolledCells(input), slices: NO_SLICES });
 
+function chromaOptions(core: Core, sparks: boolean): ChromaStepOptions {
+  const { config } = core;
+  return {
+    lifeSteps: (config.width * config.interval) / config.rollEvery,
+    charset: config.charset,
+    fills: config.preset.palette.slice(0, 2),
+    sparks,
+    sparkChance: config.tuning.sparkChance,
+    sparkLimit: config.tuning.sparkLimit,
+    burstLimit: burstLimitFor(config.width),
+    random: core.random,
+  };
+}
+
+/** A cell for any mode, `progress` of the way from noise to the real character. */
+function noiseCell(core: Core, real: string, progress: number): Cell {
+  const { mode, charset, chance, look } = core.config;
+  if (isGap(real)) return { real, glyph: real, highlight: null, tint: null };
+  if (mode === "chroma") return chromaCell(real, progress, chromaOptions(core, false), core.random);
+  if (mode === "typewriter") return { real, glyph: real, highlight: null, tint: null };
+  if (mode === "soft") {
+    return { real, glyph: real, highlight: null, tint: null, blur: 0.4 + (1 - progress) * 6.5, opacity: 0.4 + progress * 0.6 };
+  }
+  return rollCell(real, charset, chance, look, core.random);
+}
+
 const paintBars: WindowPainter = (input) => {
   const { core, prev, chars, shift, force } = input;
   const cells = rolledCells(input);
   if (!core.config.lines || chars.length === 0) return { cells, slices: NO_SLICES };
   const shifted = shiftSlices(prev.slices, shift, chars.length);
   const { palette } = core.config.preset;
-  const slices = force || shifted.length === 0 ? stepSlices(shifted, chars.length, palette, core.random, core.ids) : shifted;
+  const limit = core.config.tuning.hairlines;
+  const slices = force || shifted.length === 0 ? stepSlices(shifted, chars.length, palette, core.random, core.ids, limit) : shifted;
   return { cells, slices };
 };
 
@@ -230,7 +293,8 @@ function windowRun(core: Core, painter: WindowPainter): ModeRun {
     },
     frame() {
       const { width, streamComplete } = core.config;
-      return buildFrame(core.parsed.pieces, core.cursor, width, streamComplete, false, paint.cells, core.floor);
+      const { reserve } = core.config;
+      return buildFrame(core.parsed.pieces, core.cursor, width, streamComplete, false, paint.cells, core.floor, reserve);
     },
     slices: () => paint.slices,
     isDone: () => core.config.streamComplete && (core.cursor >= cap() || total() === 0),
@@ -259,26 +323,124 @@ function chromaRun(core: Core): ModeRun {
       if (rollAcc < config.rollEvery) return false;
       rollAcc %= config.rollEvery;
       const cursor = Math.min(total(), core.cursor + core.take(total() - core.cursor));
-      const next = stepChroma(state, core.parsed, cursor, {
-        lifeSteps: (config.width * config.interval) / config.rollEvery,
-        charset: config.charset,
-        fills: config.preset.palette.slice(0, 2),
-        sparks: config.sparks && !(config.streamComplete && cursor >= total()),
-        burstLimit: burstLimitFor(config.width),
-        random: core.random,
-      });
+      const sparks = config.sparks && !(config.streamComplete && cursor >= total());
+      const next = stepChroma(state, core.parsed, cursor, chromaOptions(core, sparks));
       if (next === state) return false;
       core.cursor = cursor;
       state = next;
       return true;
     },
-    frame: () => buildChromaFrame(core.parsed.pieces, core.cursor, state.cells, state.chips),
+    frame: () => buildChromaFrame(core.parsed.pieces, core.cursor, state.cells, state.chips, core.config.reserve),
     slices: () => NO_SLICES,
     isDone: () => core.config.streamComplete && core.cursor >= total() && chromaIdle(state),
     settledUpTo: () => firstUnsettled(state, Math.min(core.cursor, total())),
     rewind(index) {
       state = rewindChroma(state, index);
     },
+  };
+}
+
+const NO_CHIPS = new Map<number, never>();
+
+/**
+ * Scramble everything from `start` on where it stands, and let it resolve left
+ * to right. The layout is already the new text, so nothing jumps.
+ */
+function morphRun(core: Core, start: number): ModeRun {
+  const live = new Map<number, { age: number; life: number }>();
+  let cells = new Map<number, Cell>();
+  let covered = start;
+  let rollAcc = 0;
+
+  const total = () => core.parsed.chars.length;
+
+  function cover(): void {
+    const { width, interval, rollEvery } = core.config;
+    const base = Math.max(4, (width * interval) / rollEvery);
+    const span = Math.max(1, total() - start);
+    for (let index = covered; index < total(); index += 1) {
+      if (isGap(core.parsed.chars[index] ?? " ")) continue;
+      const life = Math.round(base * (1 + (index - start) / span) + core.random() * 2);
+      live.set(index, { age: 0, life });
+    }
+    covered = Math.max(covered, total());
+  }
+
+  function roll(): void {
+    const next = new Map<number, Cell>();
+    for (const [index, char] of live) {
+      next.set(index, noiseCell(core, core.parsed.chars[index] ?? " ", char.age / char.life));
+    }
+    cells = next;
+  }
+
+  cover();
+  roll();
+  core.cursor = total();
+
+  return {
+    step(dt) {
+      rollAcc += dt;
+      if (rollAcc < core.config.rollEvery) return false;
+      rollAcc %= core.config.rollEvery;
+      cover();
+      core.cursor = total();
+      for (const [index, char] of live) {
+        if (char.age + 1 >= char.life) live.delete(index);
+        else live.set(index, { ...char, age: char.age + 1 });
+      }
+      roll();
+      return true;
+    },
+    frame: () => buildChromaFrame(core.parsed.pieces, core.cursor, cells, NO_CHIPS),
+    slices: () => NO_SLICES,
+    isDone: () => live.size === 0 && covered >= total(),
+    settledUpTo() {
+      let lowest = total();
+      for (const index of live.keys()) lowest = Math.min(lowest, index);
+      return lowest;
+    },
+    rewind(index) {
+      for (const key of live.keys()) if (key >= index) live.delete(key);
+      covered = Math.min(covered, index);
+      cover();
+      roll();
+    },
+  };
+}
+
+/** Run the reveal backward: characters go live ahead of the head and blank out behind it. */
+function exitRun(core: Core, from: number): ModeRun {
+  const band = Math.max(4, Math.min(core.config.width || 8, 16));
+  const rate = Math.max(from / EXIT_MS, 1 / core.config.interval);
+  let head = from;
+  let cells = new Map<number, Cell>();
+  let rollAcc = 0;
+
+  const roll = () => {
+    const next = new Map<number, Cell>();
+    const top = Math.ceil(head);
+    for (let index = Math.max(0, top - band); index < top; index += 1) {
+      next.set(index, noiseCell(core, core.parsed.chars[index] ?? " ", 0.3));
+    }
+    cells = next;
+  };
+
+  return {
+    step(dt) {
+      head = Math.max(0, head - dt * rate);
+      rollAcc += dt;
+      if (rollAcc >= core.config.rollEvery) {
+        rollAcc = 0;
+        roll();
+      }
+      return true;
+    },
+    frame: () => buildChromaFrame(core.parsed.pieces, Math.ceil(head), cells, NO_CHIPS, true),
+    slices: () => NO_SLICES,
+    isDone: () => head <= 0,
+    settledUpTo: () => 0,
+    rewind() {},
   };
 }
 
@@ -355,6 +517,13 @@ export function createDecoder(
   };
 
   let run = RUNS[core.config.mode](core);
+  /** Old characters past the end of the text, dissolving. */
+  let ghosts: Cell[] = NO_CELLS;
+  let ghostAcc = 0;
+  /** Set while `exiting` plays. */
+  let exit: ModeRun | null = null;
+  let gone = false;
+  let waitingCells: Cell[] = NO_CELLS;
   let snapshot: DecoderSnapshot | null = null;
   let dirty = true;
 
@@ -369,6 +538,35 @@ export function createDecoder(
   /** Text shows at once and counts as settled. */
   const instant = () => skipped || (!core.config.animate && !replaying);
   const motionOff = () => core.config.reducedMotion;
+  const waiting = () => !settled && total() === 0 && core.config.placeholder !== "" && !core.config.streamComplete;
+
+  function rollPlaceholder(): void {
+    waitingCells = graphemes(core.config.placeholder).map((real) => noiseCell(core, real, WAITING_PROGRESS));
+    dirty = true;
+  }
+
+  function dissolve(chars: readonly string[]): void {
+    ghosts = motionOff() || chars.length === 0 ? NO_CELLS : chars.map((real) => noiseCell(core, real, 0.3));
+    ghostAcc = 0;
+  }
+
+  function stepGhosts(dt: number): void {
+    ghostAcc += dt;
+    if (ghostAcc < core.config.rollEvery) return;
+    ghostAcc %= core.config.rollEvery;
+    const keep = Math.floor(ghosts.length * 0.7);
+    ghosts = ghosts.slice(0, keep).map((cell) => noiseCell(core, cell.real, 0.3));
+    dirty = true;
+  }
+
+  /** Dissolving characters ride along after the text as one more scramble run. */
+  function withTail(segments: GlitchSegment[], cells: Cell[]): GlitchSegment[] {
+    if (cells.length === 0) return segments;
+    let id = 0;
+    for (const segment of segments) if (segment.type === "scramble") id = segment.id + 1;
+    const text = cells.map((cell) => cell.real).join("");
+    return [...segments, { type: "scramble", id, text, cells }];
+  }
 
   function newRun(): void {
     run = RUNS[core.config.mode](core);
@@ -377,6 +575,7 @@ export function createDecoder(
   function settle(): void {
     settled = true;
     replaying = false;
+    ghosts = NO_CELLS;
     core.cursor = total();
     core.floor = total();
     reveal = { acc: 0, rate: 0 };
@@ -389,7 +588,14 @@ export function createDecoder(
     if (instant()) settle();
     else if (motionOff()) {
       if (core.config.streamComplete) settle();
-    } else if (run.isDone()) settle();
+    } else if (run.isDone() && ghosts.length === 0) {
+      // A finished morph can still be waiting on the stream, so a normal run takes over.
+      if (core.config.streamComplete) settle();
+      else {
+        core.floor = core.cursor;
+        newRun();
+      }
+    }
   }
 
   /** Text that shows at once has no reveal to wait for. */
@@ -412,8 +618,23 @@ export function createDecoder(
     stable = nextStable;
     const shared = appended ? previous.chars.length : commonPrefixLength(previous.pieces, next.pieces);
     const rewritten = shared < previous.chars.length || (!appended && shared < next.chars.length);
+    const wasWaiting = previous.chars.length === 0 && waitingCells.length > 0;
     core.parsed = next;
 
+    if (wasWaiting && next.chars.length > 0) {
+      // The placeholder dissolves while the reply takes over its place.
+      ghosts = motionOff() ? NO_CELLS : waitingCells;
+      waitingCells = NO_CELLS;
+      dirty = true;
+    }
+    if (rewritten && core.config.morph && !instant() && !motionOff()) {
+      dissolve(previous.chars.slice(next.chars.length));
+      settled = false;
+      core.floor = shared;
+      run = morphRun(core, shared);
+      dirty = true;
+      return;
+    }
     if (rewritten) {
       run.rewind(shared);
       core.cursor = Math.min(core.cursor, shared);
@@ -452,13 +673,31 @@ export function createDecoder(
       if (!settled) dirty = true;
     }
     if (before.animate && !core.config.animate) replaying = false;
-    if (settled && before.streamComplete && !core.config.streamComplete && !instant()) {
+    const streamReopened = before.streamComplete && !core.config.streamComplete && before.animate === core.config.animate;
+    if (settled && streamReopened && !instant()) {
       settled = false;
       dirty = true;
     }
     if (!settled && (before.width !== core.config.width || before.reducedMotion !== core.config.reducedMotion)) dirty = true;
     if (!before.streamComplete && core.config.streamComplete) dirty = true;
     if (before.reducedMotion && !core.config.reducedMotion) core.floor = core.cursor;
+    if (before.reserve !== core.config.reserve || before.placeholder !== core.config.placeholder) dirty = true;
+    if (!before.reducedMotion && core.config.reducedMotion) ghosts = NO_CELLS;
+    if (Boolean(options.exiting) !== (exit !== null || gone)) applyExit();
+  }
+
+  function applyExit(): void {
+    dirty = true;
+    if (!options.exiting) {
+      exit = null;
+      gone = false;
+      return;
+    }
+    if (motionOff()) {
+      gone = true;
+      return;
+    }
+    exit = exitRun(core, Math.min(core.cursor, total()));
   }
 
   function publish(): void {
@@ -467,8 +706,10 @@ export function createDecoder(
   }
 
   function needsFrames(): boolean {
+    if (gone) return false;
+    if (exit) return true;
     if (settled || motionOff()) return false;
-    return total() > 0 || core.config.streamComplete;
+    return total() > 0 || core.config.streamComplete || waiting();
   }
 
   function onFrame(now: number): void {
@@ -484,6 +725,10 @@ export function createDecoder(
     }
   }
 
+  function wakeWaiting(): void {
+    if (waiting() && waitingCells.length === 0) rollPlaceholder();
+  }
+
   function wake(): void {
     if (!started || running || !needsFrames()) return;
     running = true;
@@ -495,17 +740,42 @@ export function createDecoder(
     applyText();
     jumpIfUnanimated();
     checkSettled();
+    wakeWaiting();
     publish();
     wake();
   }
 
   function advance(dtMs: number): boolean {
-    if (settled || motionOff()) return false;
-    if (run.step(dtMs)) dirty = true;
-    checkSettled();
+    if (exit) {
+      exit.step(dtMs);
+      dirty = true;
+      if (exit.isDone()) {
+        exit = null;
+        gone = true;
+      }
+    } else if (waiting() && !motionOff()) {
+      ghostAcc += dtMs;
+      if (ghostAcc >= core.config.rollEvery) {
+        ghostAcc %= core.config.rollEvery;
+        rollPlaceholder();
+      }
+    } else if (settled || motionOff()) {
+      return false;
+    } else {
+      if (run.step(dtMs)) dirty = true;
+      if (ghosts.length > 0) stepGhosts(dtMs);
+      checkSettled();
+    }
     const changed = dirty;
     publish();
     return changed;
+  }
+
+  function phase(): DecodePhase {
+    if (gone) return "gone";
+    if (exit) return "exiting";
+    if (settled) return "settled";
+    return waiting() ? "waiting" : "decoding";
   }
 
   function build(): DecoderSnapshot {
@@ -513,13 +783,21 @@ export function createDecoder(
     const count = total();
     const plain = settled || motionOff();
     const revealed = Math.min(core.cursor, count);
+    const base = { slices: NO_SLICES, settled, revealed, total: count, phase: phase() };
+    if (gone) return { ...base, segments: plainFrame(pieces, 0, true), settledText: "" };
+    if (exit) return { ...base, segments: exit.frame(), settledText: plainPrefix(pieces, count) };
+    if (waiting()) {
+      const { placeholder } = core.config;
+      const segments: GlitchSegment[] = motionOff()
+        ? [{ type: "text", text: placeholder, start: 0 }]
+        : withTail([], waitingCells);
+      return { ...base, segments, settledText: placeholder === NOISE_ROW ? "" : placeholder };
+    }
     return {
-      segments: plain ? plainFrame(pieces, revealed) : run.frame(),
+      ...base,
+      segments: withTail(plain ? plainFrame(pieces, revealed, core.config.reserve) : run.frame(), ghosts),
       slices: plain ? NO_SLICES : run.slices(),
-      settled,
       settledText: plainPrefix(pieces, plain ? revealed : run.settledUpTo()),
-      revealed,
-      total: count,
     };
   }
 
@@ -530,6 +808,8 @@ export function createDecoder(
     core.ids = { next: 1 };
     reveal = { acc: 0, rate: 0 };
     settled = false;
+    ghosts = NO_CELLS;
+    waitingCells = NO_CELLS;
     newRun();
     dirty = true;
   }
@@ -545,6 +825,8 @@ export function createDecoder(
   applyText();
   jumpIfUnanimated();
   checkSettled();
+  if (waiting()) rollPlaceholder();
+  if (options.exiting) applyExit();
 
   return {
     setText(text) {
@@ -587,6 +869,16 @@ export function createDecoder(
       skipped = false;
       replaying = true;
       restart();
+      refresh();
+    },
+    scramble() {
+      if (motionOff() || total() === 0) return;
+      skipped = false;
+      replaying = true;
+      settled = false;
+      core.floor = 0;
+      run = morphRun(core, 0);
+      dirty = true;
       refresh();
     },
     advance,

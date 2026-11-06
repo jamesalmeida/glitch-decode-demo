@@ -15,3 +15,9 @@ test("a live reply renders on the server without a window", () => {
   const html = renderToString(<GlitchDecodeText text="Live reply." />);
   assert.ok(html.includes('data-settled="false"'));
 });
+
+test("a triggered heading has its text in the server output", () => {
+  const html = renderToString(<GlitchDecodeText as="h1" text="Decode the future" trigger="inView" />);
+  assert.ok(html.includes("Decode the future"));
+  assert.ok(html.startsWith("<h1"));
+});

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { createDecoder, type Decoder } from "./decoder.ts";
 import { toPlainText, type GlitchSegment, type GlitchSlice } from "./engine.ts";
 import { resolveLook, type ColorScheme, type StylePreset } from "./styles.ts";
-import type { DecoderOptions, GlitchDecodeOptions, GlitchProgress } from "./types.ts";
+import type { DecodePhase, DecoderOptions, GlitchDecodeOptions, GlitchProgress } from "./types.ts";
 import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect.ts";
 
 export type GlitchDecodeState = {
@@ -18,6 +18,7 @@ export type GlitchDecodeState = {
   revealed: number;
   /** Characters received so far. */
   total: number;
+  phase: DecodePhase;
   reducedMotion: boolean;
   /** The preset in use, with `colorScheme` and `palette` applied. */
   preset: StylePreset;
@@ -55,6 +56,8 @@ function useResolvedScheme(scheme: ColorScheme | "auto" | undefined): ColorSchem
 }
 
 function toDecoderOptions(options: GlitchDecodeOptions, reducedMotion: boolean, colorScheme: ColorScheme): DecoderOptions {
+  // Anything but `mount` waits for its trigger with the full text showing.
+  const triggered = (options.trigger ?? "mount") !== "mount";
   return {
     variant: options.variant,
     colorScheme,
@@ -66,12 +69,17 @@ function toDecoderOptions(options: GlitchDecodeOptions, reducedMotion: boolean, 
     charset: options.charset,
     highlightChance: options.highlightChance,
     reducedMotion,
-    streamComplete: options.streamComplete,
-    animate: options.animate,
+    streamComplete: options.streamComplete ?? (triggered ? true : undefined),
+    animate: triggered ? false : options.animate,
     maxLagMs: options.maxLagMs,
     chips: options.chips,
     seed: options.seed,
     sparks: options.sparks,
+    intensity: options.intensity,
+    transition: options.transition,
+    placeholder: options.placeholder,
+    exiting: options.exiting,
+    reserveSpace: options.reserveSpace ?? (triggered ? true : undefined),
   };
 }
 
@@ -112,10 +120,18 @@ export function useGlitchDecode(text: string | undefined, options: GlitchDecodeO
 
   const snapshot = useSyncExternalStore(decoder.subscribe, decoder.getSnapshot, decoder.getSnapshot);
 
-  const callbacks = useRef({ onSettled: options.onSettled, onProgress: options.onProgress });
+  const { onSettled, onProgress, onExited } = options;
+  const callbacks = useRef({ onSettled, onProgress, onExited });
   useIsomorphicLayoutEffect(() => {
-    callbacks.current = { onSettled: options.onSettled, onProgress: options.onProgress };
+    callbacks.current = { onSettled, onProgress, onExited };
   });
+
+  const { phase } = snapshot;
+  const wasGone = useRef(phase === "gone");
+  useEffect(() => {
+    if (phase === "gone" && !wasGone.current) callbacks.current.onExited?.();
+    wasGone.current = phase === "gone";
+  }, [phase]);
 
   const wasSettled = useRef(snapshot.settled);
   useEffect(() => {
@@ -149,6 +165,7 @@ export function useGlitchDecode(text: string | undefined, options: GlitchDecodeO
     settledText: settled ? plainText : snapshot.settledText,
     revealed,
     total,
+    phase,
     reducedMotion,
     preset,
     decoder,

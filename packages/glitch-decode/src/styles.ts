@@ -1,7 +1,18 @@
 import { CHROMA_CHARSET, MIXED_CHARSET } from "./charsets.ts";
+import { SPARK_CHANCE, SPARK_LIMIT } from "./chroma.ts";
 import type { RollLook } from "./engine.ts";
 
-export type DecodeStyleId = "chroma" | "cyberpunk" | "classic" | "terminal" | "soft" | "typewriter";
+export type DecodeStyleId =
+  | "chroma"
+  | "cyberpunk"
+  | "classic"
+  | "terminal"
+  | "soft"
+  | "typewriter"
+  | "redact"
+  | "katakana"
+  | "binary"
+  | "static";
 
 export type StyleMode = "chroma" | "bars" | "glyphs" | "soft" | "typewriter";
 
@@ -67,6 +78,9 @@ const CLASSIC_PALETTE = ["#e4ff3a", "#ff4ec8", "#7dff6b", "#f7f7f7", "#3c3c3c"] 
 const TERMINAL_PALETTE = ["#07140d", "#163d28", "#1f8f4e", "#b6ff9a"] as const;
 const SOFT_PALETTE = ["#f7f7f5", "#c8c8c8", "#8e8e8e"] as const;
 const TYPEWRITER_PALETTE = ["#ececec", "#5c5c60"] as const;
+const KATAKANA_PALETTE = ["#0b2a1a", "#2fbf71", "#c9ffd9"] as const;
+const BINARY_PALETTE = ["#10233f", "#3b7dd8", "#a9d3ff"] as const;
+const STATIC_PALETTE = ["#2a2a2a", "#6a6a6a", "#b5b5b5"] as const;
 
 export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
   chroma: {
@@ -208,6 +222,103 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     splitGlitch: false,
     light: { palette: ["#1a1a1a", "#9a9aa0"], foregrounds: ["#f4f4f4", "#1a1a1a"], tints: [] },
   },
+  redact: {
+    id: "redact",
+    label: "Redact",
+    palette: ["#6a6a6a"],
+    foregrounds: ["#f4f4f4"],
+    tints: [],
+    mode: "glyphs",
+    charset: "█",
+    charIntervalMs: 16,
+    scrambleWidth: 12,
+    scrambleIntervalMs: 60,
+    glow: 0,
+    highlightChance: 0,
+    realBias: 0,
+    leadingHot: 0,
+    leadingBlock: false,
+    lines: false,
+    splitGlitch: false,
+  },
+  katakana: {
+    id: "katakana",
+    label: "Katakana",
+    palette: KATAKANA_PALETTE,
+    foregrounds: ["#c9ffd9", "#04140c", "#04140c"],
+    tints: ["#7dffb0", "#c9ffd9"],
+    mode: "glyphs",
+    charset: "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ",
+    charIntervalMs: 16,
+    scrambleWidth: 12,
+    scrambleIntervalMs: 50,
+    glow: 0.6,
+    highlightChance: 0.08,
+    realBias: 0.1,
+    leadingHot: 0.2,
+    leadingBlock: false,
+    lines: false,
+    splitGlitch: false,
+    glowColors: ["#2fbf71", "#c9ffd9"],
+    light: {
+      palette: ["#d8f3e2", "#1f8f4e", "#0a5c2e"],
+      foregrounds: ["#0a3d20", "#f2fff6", "#f2fff6"],
+      tints: ["#0f6b38", "#0a3d20"],
+      glowColors: ["#1f8f4e", "#0a5c2e"],
+    },
+  },
+  binary: {
+    id: "binary",
+    label: "Binary",
+    palette: BINARY_PALETTE,
+    foregrounds: ["#a9d3ff", "#f2f8ff", "#0a1a30"],
+    tints: ["#7fb6f5", "#c9e3ff"],
+    mode: "glyphs",
+    charset: "01",
+    charIntervalMs: 16,
+    scrambleWidth: 18,
+    scrambleIntervalMs: 60,
+    glow: 0.45,
+    highlightChance: 0.05,
+    realBias: 0.05,
+    leadingHot: 0.12,
+    leadingBlock: false,
+    lines: false,
+    splitGlitch: false,
+    glowColors: ["#3b7dd8", "#a9d3ff"],
+    light: {
+      palette: ["#d6e6fb", "#2f6bc0", "#123a70"],
+      foregrounds: ["#123a70", "#f2f8ff", "#f2f8ff"],
+      tints: ["#1f5aa8", "#123a70"],
+      glowColors: ["#2f6bc0", "#123a70"],
+    },
+  },
+  static: {
+    id: "static",
+    label: "Static",
+    palette: STATIC_PALETTE,
+    foregrounds: ["#e6e6e6", "#f4f4f4", "#141414"],
+    tints: ["#c8c8c8", "#8e8e8e"],
+    mode: "bars",
+    charset: "█▓▒░▄▀■",
+    charIntervalMs: 16,
+    scrambleWidth: 10,
+    scrambleIntervalMs: 40,
+    glow: 0.25,
+    highlightChance: 0.12,
+    realBias: 0.04,
+    leadingHot: 0.2,
+    leadingBlock: true,
+    lines: true,
+    splitGlitch: false,
+    glowColors: ["#b5b5b5", "#6a6a6a"],
+    light: {
+      palette: ["#dedede", "#8a8a8a", "#3a3a3a"],
+      foregrounds: ["#1a1a1a", "#f4f4f4", "#f4f4f4"],
+      tints: ["#3a3a3a", "#6a6a6a"],
+      glowColors: ["#6a6a6a", "#3a3a3a"],
+    },
+  },
 };
 
 export const DECODE_STYLE_ORDER: readonly DecodeStyleId[] = [
@@ -217,6 +328,10 @@ export const DECODE_STYLE_ORDER: readonly DecodeStyleId[] = [
   "terminal",
   "soft",
   "typewriter",
+  "redact",
+  "katakana",
+  "binary",
+  "static",
 ];
 
 function isPreset(value: unknown): value is StylePreset {
@@ -243,6 +358,36 @@ export function resolveLook(
   const colors = scheme === "light" ? preset.light : undefined;
   if (!colors && !palette) return preset;
   return { ...preset, ...colors, ...(palette ? { palette } : null) };
+}
+
+/** What `intensity` does, kept in one place so it is easy to tune. At 1 nothing changes. */
+export type IntensityTuning = {
+  /** Multiplier on the scramble width. 0 turns the scramble off. */
+  width: number;
+  glow: number;
+  sparkChance: number;
+  sparkLimit: number;
+  /** Most hairlines alive at once. */
+  hairlines: number;
+  /** Divides the wait between tears. 0 turns them off. */
+  tearRate: number;
+  /** Multiplier on how far a tear shifts. */
+  tearReach: number;
+};
+
+const TEAR_FLOOR = 0.2;
+
+export function scaleForIntensity(intensity = 1): IntensityTuning {
+  const level = Math.min(1, Math.max(0, intensity));
+  return {
+    width: level === 0 ? 0 : 0.5 + level / 2,
+    glow: level,
+    sparkChance: SPARK_CHANCE * level,
+    sparkLimit: Math.floor(SPARK_LIMIT * level),
+    hairlines: level < 0.5 ? 2 : 3,
+    tearRate: level < TEAR_FLOOR ? 0 : level,
+    tearReach: level,
+  };
 }
 
 export type DecodeStyleOverrides = Partial<Omit<StylePreset, "id" | "mode">> & {

@@ -30,7 +30,7 @@ export type Announcer = {
  * that is the hidden region. Once settled, the region gets the rest of the text
  * and then hands over to the visible text.
  */
-export function useAnnouncer(settled: boolean, settledText: string, mode: AnnounceMode): Announcer {
+export function useAnnouncer(settled: boolean, settledText: string, mode: AnnounceMode, waiting = false): Announcer {
   // A reply that starts settled has nothing to announce.
   const [handedOver, setHandedOver] = useState(settled);
   if (!settled && handedOver) setHandedOver(false);
@@ -45,8 +45,9 @@ export function useAnnouncer(settled: boolean, settledText: string, mode: Announ
   const sentences = useMemo(() => {
     if (exposed) return [];
     if (mode === "final") return settled ? [settledText] : [];
-    return sentencesOf(settledText, settled);
-  }, [exposed, mode, settled, settledText]);
+    // A placeholder is read once, not on each roll, because its text does not change.
+    return sentencesOf(settledText, settled || waiting);
+  }, [exposed, mode, settled, settledText, waiting]);
 
   return { sentences, exposed };
 }

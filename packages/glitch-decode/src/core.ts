@@ -5,4 +5,4 @@ export * from "./charsets.ts";
 export * from "./styles.ts";
 export * from "./decoder.ts";
 export * from "./random.ts";
-export type { DecoderOptions } from "./types.ts";
+export type { DecodePhase, DecoderOptions } from "./types.ts";

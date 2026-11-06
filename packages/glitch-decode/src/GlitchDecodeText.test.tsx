@@ -171,8 +171,9 @@ describe("the imperative handle", () => {
   });
 });
 
+const sr = (container: HTMLElement) => container.querySelector(".glitch-sr");
+
 describe("screen readers", () => {
-  const sr = (container: HTMLElement) => container.querySelector(".glitch-sr");
 
   test("history is exposed once, with no live region text", () => {
     const { container } = render(<GlitchDecodeText text="Done." animate={false} />);
@@ -266,4 +267,84 @@ describe("chips", () => {
     assert.equal(container.querySelector(".mine")?.textContent, "site");
     assert.equal(container.querySelector(".glitch-chip"), null);
   });
+});
+
+describe("triggers", () => {
+  test("hover plays on pointer enter and on keyboard focus, and text stays until then", async () => {
+    const onSettled = vi.fn();
+    const { container } = render(
+      <GlitchDecodeText as="span" text="Hover me" trigger="hover" variant="classic" onSettled={onSettled} data-testid="x" />,
+    );
+    const root = screen.getByTestId("x");
+    assert.equal(flow(container), "Hover me");
+    assert.equal(root.dataset.settled, "true");
+
+    await act(async () => root.dispatchEvent(new Event("pointerenter")));
+    assert.equal(root.dataset.settled, "false");
+    assert.equal(flow(container), "Hover me", "nothing goes blank");
+    await wait(900);
+    assert.equal(root.dataset.settled, "true");
+    assert.equal(onSettled.mock.calls.length, 1);
+
+    await act(async () => root.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
+    assert.equal(root.dataset.settled, "false");
+  });
+
+  test("manual waits for replay", async () => {
+    const handle = createRef<GlitchDecodeHandle>() as RefObject<GlitchDecodeHandle>;
+    render(<GlitchDecodeText handleRef={handle} text="Go" trigger="manual" variant="classic" charIntervalMs={4} data-testid="x" />);
+    const root = screen.getByTestId("x");
+    await wait(30);
+    assert.equal(root.dataset.settled, "true");
+    act(() => handle.current.replay());
+    assert.equal(root.dataset.settled, "false");
+    await wait(200);
+    assert.equal(root.dataset.settled, "true");
+  });
+
+  test("inView plays the first time it enters the viewport", async () => {
+    let fire: IntersectionObserverCallback = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          fire = callback;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    render(<GlitchDecodeText text="Title" trigger="inView" variant="classic" data-testid="x" />);
+    const root = screen.getByTestId("x");
+    assert.equal(root.dataset.settled, "true");
+    await act(async () => fire([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
+    assert.equal(root.dataset.settled, "false");
+    assert.equal(disconnect.mock.calls.length > 0, true);
+    vi.unstubAllGlobals();
+  });
+
+  test("reduced motion makes every trigger a no-op", async () => {
+    render(<GlitchDecodeText text="Hover me" trigger="hover" reducedMotion data-testid="x" />);
+    const root = screen.getByTestId("x");
+    await act(async () => root.dispatchEvent(new Event("pointerenter")));
+    assert.equal(root.dataset.settled, "true");
+  });
+});
+
+test("exiting plays and then fires onExited once", async () => {
+  const onExited = vi.fn();
+  const { rerender } = render(<GlitchDecodeText text="Bye now" animate={false} onExited={onExited} data-testid="x" />);
+  rerender(<GlitchDecodeText text="Bye now" animate={false} exiting onExited={onExited} data-testid="x" />);
+  assert.equal(screen.getByTestId("x").dataset.phase, "exiting");
+  await wait(600);
+  assert.equal(screen.getByTestId("x").dataset.phase, "gone");
+  assert.equal(onExited.mock.calls.length, 1);
+});
+
+test("a placeholder is read once, and intensity scales the glow", async () => {
+  const { container } = render(<GlitchDecodeText text="" placeholder="Thinking" variant="cyberpunk" intensity={0.5} data-testid="x" />);
+  await wait(120);
+  assert.equal(sr(container)?.textContent, "Thinking");
+  assert.equal(screen.getByTestId("x").style.getPropertyValue("--glitch-glow"), "0.4");
 });

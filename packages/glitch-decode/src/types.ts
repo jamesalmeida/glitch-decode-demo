@@ -39,7 +39,30 @@ export type DecoderOptions = {
   seed?: number;
   /** Let finished characters flare back up in Chroma split. Default true. */
   sparks?: boolean;
+  /**
+   * 0 to 1, for a calmer effect. It scales the scramble, sparks, tears, hairlines,
+   * and glow together. 0 is a plain reveal, and 1, the default, is the full look.
+   */
+  intensity?: number;
+  /**
+   * What happens when `text` stops being an extension of what came before.
+   * `reveal` rewinds to the shared start and reveals the rest again. `morph`
+   * scrambles the old tail straight into the new one, which suits status labels.
+   * With `morph`, `streamComplete` defaults to true.
+   */
+  transition?: "reveal" | "morph";
+  /** Scramble this in place until the first text arrives, or `true` for a row of noise with no words. */
+  placeholder?: string | boolean;
+  /** Dissolve the text back into noise, in at most 400 ms. */
+  exiting?: boolean;
+  /** Keep space for text that has not been revealed yet, so nothing around it moves. */
+  reserveSpace?: boolean;
 };
+
+/** Where a reply is in its life. */
+export type DecodePhase = "waiting" | "decoding" | "settled" | "exiting" | "gone";
+
+export type GlitchTrigger = "mount" | "inView" | "hover" | "manual";
 
 export type GlitchProgress = {
   /** Characters revealed so far. */
@@ -56,6 +79,14 @@ export type GlitchDecodeOptions = Omit<DecoderOptions, "colorScheme"> & {
   resetKey?: string | number;
   /** Fires once the scramble has cleared after `streamComplete`, and once per `resetKey`. */
   onSettled?: () => void;
+  /**
+   * When to play. `mount` plays at once. `inView` plays the first time it enters
+   * the viewport, `hover` on pointer enter and on focus, and `manual` when you
+   * call `replay()`. Until then the full text shows, and `streamComplete` defaults to true.
+   */
+  trigger?: GlitchTrigger;
+  /** Fires once when `exiting` has finished. */
+  onExited?: () => void;
   /** Fires after layout when the reveal moves, at most once a frame. Use it to keep a chat scrolled. */
   onProgress?: (progress: GlitchProgress) => void;
 };
