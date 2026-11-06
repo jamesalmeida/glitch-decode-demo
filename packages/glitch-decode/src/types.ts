@@ -1,10 +1,14 @@
 import type { ChipData } from "./engine.ts";
-import type { DecodeStyleId, StylePreset } from "./styles.ts";
+import type { ColorScheme, DecodeStyleId, StylePreset } from "./styles.ts";
 
 /** Options the reveal itself understands. They work the same with or without React. */
 export type DecoderOptions = {
   /** A preset id or your own preset object. Chroma split is the default. */
   variant?: DecodeStyleId | StylePreset;
+  /** Which palette to use. Dark is the default. The text itself follows the host's color either way. */
+  colorScheme?: ColorScheme;
+  /** Replace the preset's palette, which colors fringes, flat blocks, and bars. */
+  palette?: readonly string[];
   /** Thin palette lines across the scramble, in styles with bars. Default comes from the preset. */
   lines?: boolean;
   /** Milliseconds between revealing the next character. Default comes from the preset. */
@@ -33,11 +37,25 @@ export type DecoderOptions = {
   chips?: boolean | readonly ChipData[];
   /** Makes every random choice repeatable. `resetKey` restarts the same sequence. */
   seed?: number;
+  /** Let finished characters flare back up in Chroma split. Default true. */
+  sparks?: boolean;
 };
 
-export type GlitchDecodeOptions = DecoderOptions & {
+export type GlitchProgress = {
+  /** Characters revealed so far. */
+  revealed: number;
+  /** Characters received so far. */
+  total: number;
+  settled: boolean;
+};
+
+export type GlitchDecodeOptions = Omit<DecoderOptions, "colorScheme"> & {
+  /** Which palette to use. `auto` follows `prefers-color-scheme`. Dark is the default. */
+  colorScheme?: ColorScheme | "auto";
   /** Change this to restart the reveal from the first character. */
   resetKey?: string | number;
   /** Fires once the scramble has cleared after `streamComplete`, and once per `resetKey`. */
   onSettled?: () => void;
+  /** Fires after layout when the reveal moves, at most once a frame. Use it to keep a chat scrolled. */
+  onProgress?: (progress: GlitchProgress) => void;
 };

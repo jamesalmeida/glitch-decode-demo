@@ -26,7 +26,7 @@ import {
   type SliceIds,
 } from "./engine.ts";
 import { mulberry32 } from "./random.ts";
-import { lookFor, resolvePreset, type StyleMode, type StylePreset } from "./styles.ts";
+import { lookFor, resolveLook, type StyleMode, type StylePreset } from "./styles.ts";
 import type { DecoderOptions } from "./types.ts";
 
 /** What drives the animation. Pass your own to run the reveal on a fake clock. */
@@ -102,11 +102,12 @@ type Config = {
   streamComplete: boolean;
   reducedMotion: boolean;
   animate: boolean;
+  sparks: boolean;
   chips: NonNullable<DecoderOptions["chips"]>;
 };
 
 function resolveConfig(options: DecoderOptions): Config {
-  const preset = resolvePreset(options.variant);
+  const preset = resolveLook(options.variant, options.colorScheme, options.palette);
   return {
     preset,
     mode: preset.mode,
@@ -121,6 +122,7 @@ function resolveConfig(options: DecoderOptions): Config {
     streamComplete: options.streamComplete ?? false,
     reducedMotion: options.reducedMotion ?? false,
     animate: options.animate ?? true,
+    sparks: options.sparks ?? true,
     chips: options.chips ?? true,
   };
 }
@@ -261,7 +263,7 @@ function chromaRun(core: Core): ModeRun {
         lifeSteps: (config.width * config.interval) / config.rollEvery,
         charset: config.charset,
         fills: config.preset.palette.slice(0, 2),
-        sparks: !(config.streamComplete && cursor >= total()),
+        sparks: config.sparks && !(config.streamComplete && cursor >= total()),
         burstLimit: burstLimitFor(config.width),
         random: core.random,
       });

@@ -202,7 +202,7 @@ export function ChatCard({
       </div>
       <GlitchDecodeText
         text={stream.text}
-        style={style}
+        variant={style}
         streamComplete={stream.done}
         resetKey={runId}
         charIntervalMs={charIntervalMs}

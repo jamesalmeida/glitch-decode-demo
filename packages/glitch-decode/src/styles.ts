@@ -7,6 +7,16 @@ export type StyleMode = "chroma" | "bars" | "glyphs" | "soft" | "typewriter";
 
 export const DEFAULT_STYLE: DecodeStyleId = "chroma";
 
+export type ColorScheme = "dark" | "light";
+
+/** The parts of a preset that change on a light background. */
+export type PresetColors = {
+  palette: readonly string[];
+  foregrounds: readonly string[];
+  tints: readonly string[];
+  glowColors?: readonly [string, string];
+};
+
 export type StylePreset = {
   /** One of the built-in ids, or your own for a custom preset. */
   id: DecodeStyleId | (string & {});
@@ -33,6 +43,10 @@ export type StylePreset = {
   lines: boolean;
   /** Occasional sideways split of a line. */
   splitGlitch: boolean;
+  /** Near and far bloom colors. */
+  glowColors?: readonly [string, string];
+  /** Colors for a light background. Without it, the dark ones are used. */
+  light?: PresetColors;
 };
 
 /**
@@ -74,6 +88,7 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     leadingBlock: false,
     lines: false,
     splitGlitch: true,
+    light: { palette: ["#5f8a00", "#6a3df0", "#1a1a1a"], foregrounds: ["#f4f4f4", "#f4f4f4", "#f4f4f4"], tints: [] },
   },
   cyberpunk: {
     id: "cyberpunk",
@@ -93,6 +108,13 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     leadingBlock: true,
     lines: true,
     splitGlitch: true,
+    glowColors: ["#7ec8d2", "#8a8a90"],
+    light: {
+      palette: ["#d4d4da", "#6b6b72", "#2f4f94", "#1f7f8c"],
+      foregrounds: ["#1a1a1c", "#f4f4f6", "#eef2fa", "#f0fafb"],
+      tints: ["#2a3f44", "#33363a"],
+      glowColors: ["#1f7f8c", "#6b6b72"],
+    },
   },
   classic: {
     id: "classic",
@@ -112,6 +134,13 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     leadingBlock: true,
     lines: false,
     splitGlitch: false,
+    glowColors: ["#fff6c2", "#ffffff"],
+    light: {
+      palette: ["#8a9a00", "#c2188f", "#1f8f2e", "#1a1a1a", "#d8d8d8"],
+      foregrounds: ["#ffffff", "#ffffff", "#ffffff", "#ffffff", "#1a1a1a"],
+      tints: ["#6a7a00", "#b0107f", "#1a1a1a", "#2a7a1a"],
+      glowColors: ["#8a9a00", "#c2188f"],
+    },
   },
   terminal: {
     id: "terminal",
@@ -131,6 +160,13 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     leadingBlock: false,
     lines: false,
     splitGlitch: false,
+    glowColors: ["#1f8f4e", "#b6ff9a"],
+    light: {
+      palette: ["#e4f4ea", "#b4dcc4", "#1f8f4e", "#0a5c2e"],
+      foregrounds: ["#0a3d20", "#0a3d20", "#f2fff6", "#f2fff6"],
+      tints: ["#0f6b38", "#0a3d20"],
+      glowColors: ["#1f8f4e", "#0a5c2e"],
+    },
   },
   soft: {
     id: "soft",
@@ -150,6 +186,7 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     leadingBlock: false,
     lines: false,
     splitGlitch: false,
+    light: { palette: ["#1a1a1a", "#555555", "#8e8e8e"], foregrounds: ["#f4f4f4", "#f4f4f4", "#1a1a1a"], tints: [] },
   },
   typewriter: {
     id: "typewriter",
@@ -169,6 +206,7 @@ export const DECODE_STYLES: Record<DecodeStyleId, StylePreset> = {
     leadingBlock: false,
     lines: false,
     splitGlitch: false,
+    light: { palette: ["#1a1a1a", "#9a9aa0"], foregrounds: ["#f4f4f4", "#1a1a1a"], tints: [] },
   },
 };
 
@@ -193,6 +231,37 @@ export function resolvePreset(variant: DecodeStyleId | StylePreset | undefined):
   if (preset) return preset;
   warnOnce(`Unknown variant "${String(variant)}". Falling back to "${DEFAULT_STYLE}".`);
   return DECODE_STYLES[DEFAULT_STYLE];
+}
+
+/** The preset as it will actually be drawn, with the color scheme and any palette override applied. */
+export function resolveLook(
+  variant: DecodeStyleId | StylePreset | undefined,
+  scheme: ColorScheme = "dark",
+  palette?: readonly string[],
+): StylePreset {
+  const preset = resolvePreset(variant);
+  const colors = scheme === "light" ? preset.light : undefined;
+  if (!colors && !palette) return preset;
+  return { ...preset, ...colors, ...(palette ? { palette } : null) };
+}
+
+export type DecodeStyleOverrides = Partial<Omit<StylePreset, "id" | "mode">> & {
+  /** The built-in preset to start from. */
+  extends: DecodeStyleId;
+  /** Defaults to the label, or to the preset it extends. */
+  id?: string;
+};
+
+/** Build a preset from an existing one, keeping its mode and timing unless you change them. */
+export function defineDecodeStyle({ extends: base, id, ...overrides }: DecodeStyleOverrides): StylePreset {
+  const preset = DECODE_STYLES[base];
+  return {
+    ...preset,
+    ...overrides,
+    id: id ?? overrides.label?.toLowerCase().replace(/\W+/g, "-") ?? base,
+    // Colors that are not overridden still come from the base, but a new palette replaces its light one too.
+    light: overrides.palette && !overrides.light ? undefined : (overrides.light ?? preset.light),
+  };
 }
 
 const warned = new Set<string>();

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createDecoder } from "./decoder.ts";
+import { createDecoder, type Decoder } from "./decoder.ts";
 import { toPlainText, type GlitchSegment, type GlitchSlice } from "./engine.ts";
-import type { DecoderOptions, GlitchDecodeOptions } from "./types.ts";
+import { resolveLook, type ColorScheme, type StylePreset } from "./styles.ts";
+import type { DecoderOptions, GlitchDecodeOptions, GlitchProgress } from "./types.ts";
 import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect.ts";
 
 export type GlitchDecodeState = {
@@ -18,26 +19,46 @@ export type GlitchDecodeState = {
   /** Characters received so far. */
   total: number;
   reducedMotion: boolean;
+  /** The preset in use, with `colorScheme` and `palette` applied. */
+  preset: StylePreset;
+  /** For `skip`, `replay`, and streaming with `append`. */
+  decoder: Decoder;
 };
 
 const MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
-function subscribeToMotion(onChange: () => void): () => void {
-  const media = window.matchMedia?.(MOTION_QUERY);
-  media?.addEventListener("change", onChange);
-  return () => media?.removeEventListener("change", onChange);
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+function subscribeTo(query: string) {
+  return (onChange: () => void) => {
+    const media = window.matchMedia?.(query);
+    media?.addEventListener("change", onChange);
+    return () => media?.removeEventListener("change", onChange);
+  };
 }
 
+const subscribeToMotion = subscribeTo(MOTION_QUERY);
+const subscribeToScheme = subscribeTo(DARK_QUERY);
 const motionSnapshot = () => window.matchMedia?.(MOTION_QUERY).matches ?? false;
+const darkSnapshot = () => window.matchMedia?.(DARK_QUERY).matches ?? true;
 const serverMotionSnapshot = () => false;
+const serverDarkSnapshot = () => true;
 
 function useSystemReducedMotion(): boolean {
   return useSyncExternalStore(subscribeToMotion, motionSnapshot, serverMotionSnapshot);
 }
 
-function toDecoderOptions(options: GlitchDecodeOptions, reducedMotion: boolean): DecoderOptions {
+function useResolvedScheme(scheme: ColorScheme | "auto" | undefined): ColorScheme {
+  const systemDark = useSyncExternalStore(subscribeToScheme, darkSnapshot, serverDarkSnapshot);
+  if (scheme === "auto") return systemDark ? "dark" : "light";
+  return scheme ?? "dark";
+}
+
+function toDecoderOptions(options: GlitchDecodeOptions, reducedMotion: boolean, colorScheme: ColorScheme): DecoderOptions {
   return {
     variant: options.variant,
+    colorScheme,
+    palette: options.palette,
     lines: options.lines,
     charIntervalMs: options.charIntervalMs,
     scrambleWidth: options.scrambleWidth,
@@ -50,6 +71,7 @@ function toDecoderOptions(options: GlitchDecodeOptions, reducedMotion: boolean):
     maxLagMs: options.maxLagMs,
     chips: options.chips,
     seed: options.seed,
+    sparks: options.sparks,
   };
 }
 
@@ -58,11 +80,15 @@ function toDecoderOptions(options: GlitchDecodeOptions, reducedMotion: boolean):
  * stay in a re-rolling scramble until the stream is complete and the tail
  * catches up. The cursor never moves past the characters received so far.
  */
-export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {}): GlitchDecodeState {
+export function useGlitchDecode(text: string | undefined, options: GlitchDecodeOptions = {}): GlitchDecodeState {
   const systemReduced = useSystemReducedMotion();
   const reducedMotion = options.reducedMotion ?? systemReduced;
+  const colorScheme = useResolvedScheme(options.colorScheme);
   const resetKey = options.resetKey ?? 0;
-  const decoderOptions = toDecoderOptions(options, reducedMotion);
+  const decoderOptions = toDecoderOptions(options, reducedMotion, colorScheme);
+  const controlled = text !== undefined;
+  // Uncontrolled replies end through `finish()`, which an unset prop must not undo.
+  if (!controlled && options.streamComplete === undefined) delete decoderOptions.streamComplete;
 
   const [decoder] = useState(() => createDecoder({ ...decoderOptions, text }));
   const lastResetKey = useRef(resetKey);
@@ -71,9 +97,11 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
     if (lastResetKey.current !== resetKey) {
       lastResetKey.current = resetKey;
       decoder.setOptions(decoderOptions);
-      decoder.reset(text);
-    } else {
+      decoder.reset(text ?? "");
+    } else if (controlled) {
       decoder.update(text, decoderOptions);
+    } else {
+      decoder.setOptions(decoderOptions);
     }
   });
 
@@ -84,27 +112,45 @@ export function useGlitchDecode(text: string, options: GlitchDecodeOptions = {})
 
   const snapshot = useSyncExternalStore(decoder.subscribe, decoder.getSnapshot, decoder.getSnapshot);
 
-  const onSettled = useRef(options.onSettled);
+  const callbacks = useRef({ onSettled: options.onSettled, onProgress: options.onProgress });
   useIsomorphicLayoutEffect(() => {
-    onSettled.current = options.onSettled;
+    callbacks.current = { onSettled: options.onSettled, onProgress: options.onProgress };
   });
+
   const wasSettled = useRef(snapshot.settled);
   useEffect(() => {
-    if (snapshot.settled && !wasSettled.current) onSettled.current?.();
+    if (snapshot.settled && !wasSettled.current) callbacks.current.onSettled?.();
     wasSettled.current = snapshot.settled;
   }, [snapshot.settled]);
 
+  // After layout, so reading `scrollHeight` inside the callback is accurate.
+  const { revealed, total, settled } = snapshot;
+  const lastProgress = useRef<GlitchProgress>({ revealed, total, settled });
+  useIsomorphicLayoutEffect(() => {
+    const last = lastProgress.current;
+    if (last.revealed === revealed && last.settled === settled) return;
+    lastProgress.current = { revealed, total, settled };
+    callbacks.current.onProgress?.(lastProgress.current);
+  }, [revealed, total, settled]);
+
   const chips = options.chips;
-  const plainText = useMemo(() => toPlainText(text, chips), [text, chips]);
+  const source = text ?? decoder.getText();
+  const plainText = useMemo(() => toPlainText(source, chips), [source, chips]);
+  const preset = useMemo(
+    () => resolveLook(options.variant, colorScheme, options.palette),
+    [options.variant, colorScheme, options.palette],
+  );
 
   return {
     segments: snapshot.segments,
     slices: snapshot.slices,
-    settled: snapshot.settled,
+    settled,
     plainText,
-    settledText: snapshot.settled ? plainText : snapshot.settledText,
-    revealed: snapshot.revealed,
-    total: snapshot.total,
+    settledText: settled ? plainText : snapshot.settledText,
+    revealed,
+    total,
     reducedMotion,
+    preset,
+    decoder,
   };
 }

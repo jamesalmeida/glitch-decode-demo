@@ -1,222 +1,233 @@
-.glitch-decode {
-  --glitch-glow: 0.85;
-  --glow-pct: 70%;
-  /* Measured from the reference clip: strokes split 0.11em to each side, with no blur. */
-  --chroma-x: 0.11em;
-  --chroma-core: #e4e4e4;
-  --chroma-split:
-    calc(var(--chroma-x) * -1) 0 0 var(--chroma-a),
-    var(--chroma-x) 0 0 var(--chroma-b),
-    0 0 calc(10px * var(--glitch-glow)) color-mix(in srgb, var(--chroma-a) var(--glow-pct), transparent);
-  position: relative;
-  font-kerning: normal;
-  font-variant-ligatures: none;
-  font-feature-settings: "liga" 0, "calt" 0;
-}
+/* In a layer, so plain host styles win with no specificity fights. Import it after a CSS reset. */
+@layer glitch-decode {
+  .glitch-decode {
+    /* Keeps every z-index below inside the component, so a host's sticky header stays on top. */
+    isolation: isolate;
+    --glitch-glow: 0.85;
+    --glow-pct: 70%;
+    /* Measured from the reference clip: strokes split 0.11em to each side, with no blur. */
+    --chroma-x: 0.11em;
+    --chroma-core: currentColor;
+    /* Set --glitch-color-a, -b, --glitch-glow-a, or -b in a stylesheet to override the preset. */
+    --chroma-a: var(--glitch-color-a, var(--glitch-preset-a));
+    --chroma-b: var(--glitch-color-b, var(--glitch-preset-b));
+    --glitch-near: var(--glitch-glow-a, var(--glitch-preset-glow-a, #fff6c2));
+    --glitch-far: var(--glitch-glow-b, var(--glitch-preset-glow-b, currentColor));
+    --chroma-split:
+      calc(var(--chroma-x) * -1) 0 0 var(--chroma-a),
+      var(--chroma-x) 0 0 var(--chroma-b),
+      0 0 calc(10px * var(--glitch-glow)) color-mix(in srgb, var(--chroma-a) var(--glow-pct), transparent);
+    display: block;
+    position: relative;
+    font-kerning: normal;
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+  }
 
-.glitch-flow {
-  position: relative;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-}
+  :where(span.glitch-decode) {
+    display: inline-block;
+  }
 
-.glitch-para {
-  display: block;
-  height: 1.06em;
-}
+  .glitch-flow {
+    display: block;
+    position: relative;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
 
-.glitch-pending {
-  color: inherit;
-}
+  .glitch-para {
+    display: block;
+    height: 1.06em;
+  }
 
-.glitch-decode.is-measured .glitch-pending {
-  color: transparent;
-}
+  .glitch-pending {
+    color: inherit;
+  }
 
-.glitch-overlays {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  user-select: none;
-}
+  .glitch-decode.is-measured .glitch-pending {
+    color: transparent;
+  }
 
-.glitch-cell {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border-radius: 3px;
-  line-height: 1;
-  white-space: pre;
-  color: #e6e6e4;
-  text-shadow:
-    0 0 calc(7px * var(--glitch-glow)) color-mix(in srgb, #fff6c2 var(--glow-pct), transparent),
-    0 0 calc(16px * var(--glitch-glow)) color-mix(in srgb, #ffffff var(--glow-pct), transparent);
-}
+  .glitch-blank {
+    visibility: hidden;
+  }
 
-.glitch-decode[data-style="cyberpunk"] .glitch-cell {
-  text-shadow:
-    0 0 calc(6px * var(--glitch-glow)) color-mix(in srgb, #7ec8d2 var(--glow-pct), transparent),
-    0 0 calc(14px * var(--glitch-glow)) color-mix(in srgb, #8a8a90 var(--glow-pct), transparent);
-}
+  .glitch-overlays {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+  }
 
-.glitch-decode[data-style="terminal"] .glitch-cell {
-  text-shadow:
-    0 0 calc(6px * var(--glitch-glow)) color-mix(in srgb, #1f8f4e var(--glow-pct), transparent),
-    0 0 calc(14px * var(--glitch-glow)) color-mix(in srgb, #b6ff9a var(--glow-pct), transparent);
-}
+  .glitch-cell {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 3px;
+    line-height: 1;
+    white-space: pre;
+    color: inherit;
+    text-shadow:
+      0 0 calc(6px * var(--glitch-glow)) color-mix(in srgb, var(--glitch-near) var(--glow-pct), transparent),
+      0 0 calc(14px * var(--glitch-glow)) color-mix(in srgb, var(--glitch-far) var(--glow-pct), transparent);
+  }
 
-.glitch-cell.is-soft {
-  overflow: visible;
-  text-shadow:
-    0 0 calc(10px * var(--glitch-glow)) color-mix(in srgb, #f7f7f5 var(--glow-pct), transparent);
-}
+  .glitch-cell.is-soft {
+    overflow: visible;
+    text-shadow:
+      0 0 calc(10px * var(--glitch-glow)) color-mix(in srgb, currentColor var(--glow-pct), transparent);
+  }
 
-.glitch-decode[data-style="typewriter"] .glitch-cell {
-  text-shadow: none;
-}
+  .glitch-decode[data-mode="typewriter"] .glitch-cell {
+    text-shadow: none;
+  }
 
-.glitch-cell.is-hot {
-  z-index: 1;
-  box-shadow:
-    0 0 calc(8px * var(--glitch-glow)) var(--cell-bg),
-    0 0 calc(20px * var(--glitch-glow)) var(--cell-bg);
-  text-shadow:
-    0 0 calc(6px * var(--glitch-glow)) var(--cell-bg),
-    0 0 calc(14px * var(--glitch-glow)) var(--cell-bg);
-}
+  .glitch-cell.is-hot {
+    z-index: 1;
+    box-shadow:
+      0 0 calc(8px * var(--glitch-glow)) var(--cell-bg),
+      0 0 calc(20px * var(--glitch-glow)) var(--cell-bg);
+    text-shadow:
+      0 0 calc(6px * var(--glitch-glow)) var(--cell-bg),
+      0 0 calc(14px * var(--glitch-glow)) var(--cell-bg);
+  }
 
-.glitch-decode[data-glow="off"] .glitch-cell,
-.glitch-decode[data-glow="off"] .glitch-slice {
-  text-shadow: none;
-  box-shadow: none;
-}
+  .glitch-decode[data-glow="off"] .glitch-cell,
+  .glitch-decode[data-glow="off"] .glitch-slice {
+    text-shadow: none;
+    box-shadow: none;
+  }
 
-.glitch-decode .glitch-cell.is-split {
-  overflow: visible;
-  border-radius: 0;
-  color: var(--chroma-core);
-  text-shadow: var(--chroma-split);
-}
+  .glitch-decode .glitch-cell.is-split {
+    overflow: visible;
+    border-radius: 0;
+    color: var(--chroma-core);
+    text-shadow: var(--chroma-split);
+  }
 
-.glitch-cell.is-fill,
-.glitch-cell.is-shade {
-  border-radius: 0;
-  transform: translate(-50%, -50%);
-}
+  .glitch-cell.is-fill,
+  .glitch-cell.is-shade {
+    border-radius: 0;
+    transform: translate(-50%, -50%);
+  }
 
-.glitch-cell.is-fill {
-  height: 1.2em;
-}
+  .glitch-cell.is-fill {
+    height: 1.2em;
+  }
 
-.glitch-cell.is-shade {
-  width: 0.9em;
-  height: 1.35em;
-  overflow: visible;
-  filter: drop-shadow(calc(var(--chroma-x) * -1) 0 0 var(--chroma-a))
-    drop-shadow(var(--chroma-x) 0 0 var(--chroma-b));
-}
+  .glitch-cell.is-shade {
+    width: 0.9em;
+    height: 1.35em;
+    overflow: visible;
+    filter: drop-shadow(calc(var(--chroma-x) * -1) 0 0 var(--chroma-a))
+      drop-shadow(var(--chroma-x) 0 0 var(--chroma-b));
+  }
 
-/* Drawn here rather than typed as ░▒▓ so the dither looks the same whatever font the host falls back to. */
-.glitch-cell.is-shade i {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--chroma-core);
-  mask-size: 0.125em 0.25em;
-}
+  /* Drawn here rather than typed as ░▒▓ so the dither looks the same whatever font the host falls back to. */
+  .glitch-cell.is-shade i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--chroma-core);
+    mask-size: 0.125em 0.25em;
+  }
 
-.glitch-cell.is-shade i[data-shade="0"] {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h2v3H1zM4 6h2v3H4z'/%3E%3C/svg%3E");
-}
+  .glitch-cell.is-shade i[data-shade="0"] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h2v3H1zM4 6h2v3H4z'/%3E%3C/svg%3E");
+  }
 
-.glitch-cell.is-shade i[data-shade="1"] {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h5v3H1zM0 6h3v3H0zM4 6h2v3H4z'/%3E%3C/svg%3E");
-}
+  .glitch-cell.is-shade i[data-shade="1"] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h5v3H1zM0 6h3v3H0zM4 6h2v3H4z'/%3E%3C/svg%3E");
+  }
 
-.glitch-cell.is-shade i[data-shade="2"] {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h5v3H1zM0 3h6v3H0zM0 6h3v3H0zM4 6h2v3H4zM0 9h6v3H0z'/%3E%3C/svg%3E");
-}
+  .glitch-cell.is-shade i[data-shade="2"] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='12'%3E%3Cpath d='M1 0h5v3H1zM0 3h6v3H0zM0 6h3v3H0zM4 6h2v3H4zM0 9h6v3H0z'/%3E%3C/svg%3E");
+  }
 
-.glitch-slice {
-  position: absolute;
-  z-index: 3;
-  border-radius: 0;
-  pointer-events: none;
-  box-shadow: 0 0 2px var(--slice);
-}
+  .glitch-slice {
+    position: absolute;
+    z-index: 3;
+    border-radius: 0;
+    pointer-events: none;
+    box-shadow: 0 0 2px var(--slice);
+  }
 
-.glitch-base,
-.glitch-layer {
-  position: relative;
-}
+  .glitch-base,
+  .glitch-layer {
+    display: block;
+    position: relative;
+  }
 
-.glitch-split {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  overflow: hidden;
-  pointer-events: none;
-}
+  .glitch-split {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    overflow: hidden;
+    pointer-events: none;
+  }
 
-.glitch-decode[data-style="chroma"] .glitch-split .glitch-layer {
-  text-shadow: var(--chroma-split);
-}
+  .glitch-decode[data-mode="chroma"] .glitch-split .glitch-layer {
+    text-shadow: var(--chroma-split);
+  }
 
-.glitch-decode[data-style="chroma"] .glitch-split .glitch-pending,
-.glitch-decode[data-style="chroma"] .glitch-chip-icon {
-  text-shadow: none;
-}
+  .glitch-decode[data-mode="chroma"] .glitch-split .glitch-pending,
+  .glitch-decode[data-mode="chroma"] .glitch-chip-icon {
+    text-shadow: none;
+  }
 
-.glitch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35em;
-  margin: 0 0.15em;
-  padding: 0.14em 0.5em 0.14em 0.18em;
-  border-radius: 0.3em;
-  background: #2c2c2c;
-  color: #a3a3a3;
-  font-size: 0.82em;
-  line-height: 1.5;
-  vertical-align: -0.08em;
-  white-space: nowrap;
-}
+  .glitch-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    margin: 0 0.15em;
+    padding: 0.14em 0.5em 0.14em 0.18em;
+    border-radius: 0.3em;
+    background: var(--glitch-chip-bg, color-mix(in srgb, currentColor 12%, transparent));
+    color: var(--glitch-chip-fg, color-mix(in srgb, currentColor 70%, transparent));
+    font-size: 0.82em;
+    line-height: 1.5;
+    vertical-align: -0.08em;
+    white-space: nowrap;
+    text-decoration: none;
+  }
 
-.glitch-chip[data-phase="hidden"] {
-  visibility: hidden;
-}
+  a.glitch-chip:hover {
+    background: var(--glitch-chip-bg-hover, color-mix(in srgb, currentColor 20%, transparent));
+  }
 
-.glitch-chip[data-phase="split"] {
-  text-shadow: var(--chroma-split);
-}
+  .glitch-chip[data-phase="hidden"] {
+    visibility: hidden;
+  }
 
-.glitch-chip-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.25em;
-  height: 1.25em;
-  border-radius: 0.25em;
-  font-size: 0.95em;
-  line-height: 1;
-}
+  .glitch-chip[data-phase="split"] {
+    text-shadow: var(--chroma-split);
+  }
 
-.glitch-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
+  .glitch-chip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25em;
+    height: 1.25em;
+    border-radius: 0.25em;
+    font-size: 0.95em;
+    line-height: 1;
+  }
 
-html.reduce-motion .glitch-cell {
-  text-shadow: none;
-  box-shadow: none;
+  .glitch-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
 }

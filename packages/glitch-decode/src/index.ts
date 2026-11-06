@@ -1,8 +1,19 @@
 export { GlitchDecodeText } from "./GlitchDecodeText.tsx";
-export type { GlitchDecodeTextProps } from "./GlitchDecodeText.tsx";
+export type { GlitchDecodeHandle, GlitchDecodeTextProps } from "./GlitchDecodeText.tsx";
+export { GlitchPaint } from "./paint/GlitchPaint.tsx";
+export type { GlitchPaintProps } from "./paint/GlitchPaint.tsx";
+export { GlitchText } from "./paint/GlitchText.tsx";
+export type { ChipRenderContext, GlitchTextProps, RenderChip } from "./paint/GlitchText.tsx";
+export { useCellBoxes } from "./paint/useCellBoxes.ts";
+export type { CellBoxes } from "./paint/useCellBoxes.ts";
+export { useLineTear } from "./paint/useLineTear.ts";
+export type { LineTearOptions } from "./paint/useLineTear.ts";
+export type { Box, SplitBand, SplitKind } from "./paint/geometry.ts";
+export { bandClip, clipOutBands } from "./paint/geometry.ts";
+export type { AnnounceMode } from "./useAnnouncer.ts";
 export { useGlitchDecode } from "./useGlitchDecode.ts";
 export type { GlitchDecodeState } from "./useGlitchDecode.ts";
-export type { DecoderOptions, GlitchDecodeOptions } from "./types.ts";
+export type { DecoderOptions, GlitchDecodeOptions, GlitchProgress } from "./types.ts";
 export { createDecoder, DEFAULT_MAX_LAG_MS } from "./decoder.ts";
 export type { Decoder, DecoderSnapshot, Scheduler } from "./decoder.ts";
 export { DEFAULT_CHARSET, toPlainText } from "./engine.ts";
@@ -15,6 +26,8 @@ export {
   DECODE_STYLES,
   DECODE_STYLE_ORDER,
   DEFAULT_STYLE,
+  defineDecodeStyle,
+  resolveLook,
   resolvePreset,
 } from "./styles.ts";
-export type { DecodeStyleId, StylePreset } from "./styles.ts";
+export type { ColorScheme, DecodeStyleId, DecodeStyleOverrides, PresetColors, StyleMode, StylePreset } from "./styles.ts";
