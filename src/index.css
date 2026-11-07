@@ -99,6 +99,57 @@ button:disabled {
   margin-bottom: 1.8em;
 }
 
+/* Tailwind's reset leaves rendered Markdown bare, so the demo styles it here. */
+.glitch-markdown :is(h1, h2, h3) {
+  margin: 1em 0 0.4em;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.glitch-markdown :is(p, ul, ol, table, pre, blockquote) {
+  margin: 0.7em 0;
+}
+
+.glitch-markdown ul {
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.glitch-markdown a {
+  text-decoration: underline;
+}
+
+.glitch-markdown code {
+  border-radius: 0.25em;
+  background: rgba(127, 127, 127, 0.18);
+  padding: 0.1em 0.3em;
+  font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.glitch-markdown pre {
+  overflow-x: auto;
+  border-radius: 0.5em;
+  background: rgba(127, 127, 127, 0.14);
+  padding: 0.8em 1em;
+}
+
+.glitch-markdown pre code {
+  background: none;
+  padding: 0;
+}
+
+.glitch-markdown th,
+.glitch-markdown td {
+  border-bottom: 1px solid rgba(127, 127, 127, 0.3);
+  padding: 0.3em 1em 0.3em 0;
+  text-align: left;
+}
+
+.glitch-markdown blockquote {
+  border-left: 3px solid rgba(127, 127, 127, 0.4);
+  padding-left: 0.8em;
+}
+
 .stream-note {
   margin: 0.8em 0 0;
   font-size: 0.68em;
@@ -540,6 +591,10 @@ button:disabled {
 .preset:hover {
   color: #f4f4f4;
   border-color: rgba(228, 255, 58, 0.55);
+}
+
+.code + .preset {
+  align-self: flex-start;
 }
 
 .code {

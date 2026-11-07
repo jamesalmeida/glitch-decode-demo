@@ -1,4 +1,5 @@
 import { GlitchDecodeText, toPlainText } from "glitch-decode";
+import { GlitchMarkdown } from "glitch-decode/markdown";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronIcon, CopyIcon, FollowIcon, RefreshIcon, ThumbIcon } from "./icons.tsx";
 import { charIntervalFor, type DecodeSettings } from "./playground.ts";
@@ -214,6 +215,28 @@ export function ChatCard({ history, prompt, reply, runId, settings, onRegenerate
   const colorScheme = light ? "light" : "dark";
   const reducedMotion = settings.reducedMotion || undefined;
 
+  const shared = {
+    text: stream.text,
+    variant: style,
+    streamComplete: stream.done,
+    resetKey: runId,
+    charIntervalMs: charIntervalFor(style, speed),
+    scrambleWidth,
+    glow,
+    charset,
+    intensity,
+    colorScheme,
+    reducedMotion,
+    exiting: leaving,
+    className: "reply",
+    onProgress: follow,
+    onSettled: () => setSettledRun(runId),
+    onExited: () => {
+      setLeaving(false);
+      onRegenerate();
+    },
+  } as const;
+
   const status = stream.failed ? "Stream failed" : settled ? "Settled" : stream.text ? "Streaming text" : "Thinking";
   useEffect(() => onStatus(status), [status, onStatus]);
 
@@ -224,37 +247,29 @@ export function ChatCard({ history, prompt, reply, runId, settings, onRegenerate
           <div className="user-row">
             <p className="user-bubble">{turn.prompt}</p>
           </div>
-          <GlitchDecodeText text={turn.reply.text} animate={false} colorScheme={colorScheme} className="reply" />
+          {turn.reply.markdown ? (
+            <GlitchMarkdown text={turn.reply.text} animate={false} colorScheme={colorScheme} className="reply" />
+          ) : (
+            <GlitchDecodeText text={turn.reply.text} animate={false} colorScheme={colorScheme} className="reply" />
+          )}
         </div>
       ))}
       <div className="user-row">
         <p className="user-bubble">{prompt}</p>
       </div>
-      <GlitchDecodeText
-        ref={replyRef}
-        text={stream.text}
-        variant={style}
-        streamComplete={stream.done}
-        resetKey={runId}
-        charIntervalMs={charIntervalFor(style, speed)}
-        scrambleWidth={scrambleWidth}
-        glow={glow}
-        charset={charset}
-        lines={lines}
-        splitGlitch={splitGlitch}
-        intensity={intensity}
-        colorScheme={colorScheme}
-        reducedMotion={reducedMotion}
-        placeholder={thinking ? "Thinking" : undefined}
-        exiting={leaving}
-        className="reply"
-        onProgress={follow}
-        onSettled={() => setSettledRun(runId)}
-        onExited={() => {
-          setLeaving(false);
-          onRegenerate();
-        }}
-      />
+      {reply.markdown ? (
+        <div ref={replyRef}>
+          <GlitchMarkdown {...shared} />
+        </div>
+      ) : (
+        <GlitchDecodeText
+          {...shared}
+          ref={replyRef}
+          lines={lines}
+          splitGlitch={splitGlitch}
+          placeholder={thinking ? "Thinking" : undefined}
+        />
+      )}
       {stream.failed && settled ? <p className="stream-note">The stream failed here, and the reply still settled.</p> : null}
       {settled && !leaving ? (
         <AfterPanel

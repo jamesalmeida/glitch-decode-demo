@@ -38,6 +38,9 @@
       ],
       "glitch-decode/element": [
         "./packages/glitch-decode/src/element.ts"
+      ],
+      "glitch-decode/markdown": [
+        "./packages/glitch-decode/src/markdown.tsx"
       ]
     }
   },

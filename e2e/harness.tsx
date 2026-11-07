@@ -1,6 +1,7 @@
 import { Profiler, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { GlitchDecodeText, type GlitchDecodeTextProps } from "glitch-decode";
+import { GlitchMarkdown, type GlitchMarkdownProps } from "glitch-decode/markdown";
 import "glitch-decode/styles.css";
 
 /** Counters and mount helpers the specs drive through `page.evaluate`. */
@@ -11,6 +12,8 @@ declare global {
     stats: HarnessStats;
     mount: (list: GlitchDecodeTextProps[]) => void;
     setProps: (patch: Partial<GlitchDecodeTextProps>, index?: number) => void;
+    mountMarkdown: (props: GlitchMarkdownProps) => void;
+    setMarkdown: (patch: Partial<GlitchMarkdownProps>) => void;
   }
 }
 
@@ -41,3 +44,23 @@ window.mount = (list) => {
 };
 
 window.setProps = (patch, index = 0) => setters[index]?.((props) => ({ ...props, ...patch }));
+
+let setMarkdownProps: (update: (props: GlitchMarkdownProps) => GlitchMarkdownProps) => void = () => {};
+
+function MarkdownHost({ initial }: { initial: GlitchMarkdownProps }) {
+  const [props, setProps] = useState(initial);
+  setMarkdownProps = setProps;
+  return (
+    <Profiler id="markdown" onRender={() => (window.stats.commits += 1)}>
+      <GlitchMarkdown {...props} onSettled={() => (window.stats.settled += 1)} />
+    </Profiler>
+  );
+}
+
+window.mountMarkdown = (props) => {
+  const root = document.getElementById("root");
+  if (!root) throw new Error("Root element missing");
+  createRoot(root).render(<MarkdownHost initial={props} />);
+};
+
+window.setMarkdown = (patch) => setMarkdownProps((props) => ({ ...props, ...patch }));

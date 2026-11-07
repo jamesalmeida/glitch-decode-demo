@@ -57,6 +57,8 @@ export type DecoderOptions = {
   exiting?: boolean;
   /** Keep space for text that has not been revealed yet, so nothing around it moves. */
   reserveSpace?: boolean;
+  /** Character positions where a segment must end, for rendering one reply across several elements. */
+  breaks?: readonly number[];
 };
 
 /** Where a reply is in its life. */

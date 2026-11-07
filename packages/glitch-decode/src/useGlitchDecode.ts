@@ -79,6 +79,7 @@ function toDecoderOptions(options: GlitchDecodeOptions, reducedMotion: boolean, 
     transition: options.transition,
     placeholder: options.placeholder,
     exiting: options.exiting,
+    breaks: options.breaks,
     reserveSpace: options.reserveSpace ?? (triggered ? true : undefined),
   };
 }

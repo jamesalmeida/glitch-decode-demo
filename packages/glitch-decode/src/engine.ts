@@ -65,7 +65,7 @@ export type ParsedText = { pieces: Piece[]; chars: string[]; chips: ChipPiece[] 
 export type GlitchSegment =
   /** Finished text. `start` is its first character, and a block with no live cells never changes. */
   | { type: "text"; text: string; start: number }
-  | { type: "scramble"; id: number; text: string; cells: Cell[] }
+  | { type: "scramble"; id: number; text: string; cells: Cell[]; start: number }
   | { type: "chip"; emoji: string; label: string; color: string; href?: string; phase?: ChipPhase }
   /** Holds space for text that is not showing. */
   | { type: "blank"; text: string; start: number };
@@ -372,6 +372,7 @@ function assemble(
   cellAt: (index: number, real: string) => Cell | null,
   chipPhase?: (at: number) => ChipPhase | undefined,
   reserve = false,
+  breaks?: ReadonlySet<number>,
 ): GlitchSegment[] {
   const segments: GlitchSegment[] = [];
   let text = "";
@@ -379,6 +380,7 @@ function assemble(
   let blank = "";
   let blankStart = 0;
   let scrambleText = "";
+  let scrambleStart = 0;
   let scrambleCells: Cell[] = [];
   let scrambleOrdinal = 0;
   let charIndex = 0;
@@ -401,6 +403,7 @@ function assemble(
       id: scrambleOrdinal,
       text: scrambleText,
       cells: scrambleCells,
+      start: scrambleStart,
     });
     scrambleOrdinal += 1;
     scrambleText = "";
@@ -424,6 +427,11 @@ function assemble(
       }
       continue;
     }
+    if (breaks?.has(charIndex)) {
+      flushText();
+      flushScramble();
+      flushBlank();
+    }
     if (charIndex >= revealed) {
       if (!reserve) break;
       flushText();
@@ -436,6 +444,7 @@ function assemble(
     const cell = cellAt(charIndex, piece.ch);
     if (cell) {
       flushText();
+      if (!scrambleText) scrambleStart = charIndex;
       scrambleText += piece.ch;
       scrambleCells.push(cell);
     } else {
@@ -455,8 +464,13 @@ function assemble(
 }
 
 /** Everything up to `revealed`, with nothing live. */
-export function plainFrame(pieces: Piece[], revealed: number, reserve = false): GlitchSegment[] {
-  return assemble(pieces, revealed, () => null, undefined, reserve);
+export function plainFrame(
+  pieces: Piece[],
+  revealed: number,
+  reserve = false,
+  breaks?: ReadonlySet<number>,
+): GlitchSegment[] {
+  return assemble(pieces, revealed, () => null, undefined, reserve, breaks);
 }
 
 export function buildFrame(
@@ -468,6 +482,7 @@ export function buildFrame(
   cells: Cell[],
   floor = 0,
   reserve = false,
+  breaks?: ReadonlySet<number>,
 ): GlitchSegment[] {
   const total = countChars(pieces);
   const revealed = Math.min(Math.max(0, Math.floor(cursor)), total);
@@ -487,6 +502,7 @@ export function buildFrame(
     },
     undefined,
     reserve,
+    breaks,
   );
 }
 
@@ -497,6 +513,7 @@ export function buildChromaFrame(
   cells: ReadonlyMap<number, Cell>,
   chips: ReadonlyMap<number, ChipPhase>,
   reserve = false,
+  breaks?: ReadonlySet<number>,
 ): GlitchSegment[] {
   const revealed = Math.min(Math.max(0, Math.floor(cursor)), countChars(pieces));
   return assemble(
@@ -505,6 +522,7 @@ export function buildChromaFrame(
     (index) => cells.get(index) ?? null,
     (at) => chips.get(at),
     reserve,
+    breaks,
   );
 }
 

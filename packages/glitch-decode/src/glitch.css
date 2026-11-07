@@ -35,6 +35,10 @@
     overflow-wrap: break-word;
   }
 
+  .glitch-markdown .glitch-flow {
+    white-space: normal;
+  }
+
   .glitch-para {
     display: block;
     height: 1.06em;

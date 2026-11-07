@@ -6,6 +6,8 @@ export type DemoSource = {
 
 export type DemoReply = {
   text: string;
+  /** Render with `GlitchMarkdown`. */
+  markdown?: boolean;
   followUps: [string, string];
   sources: DemoSource[];
 };
@@ -120,7 +122,23 @@ const STRESS: DemoReply[] = [
   },
 ];
 
+export const MARKDOWN_PROMPT = "Show me a Markdown reply";
+
+const MARKDOWN: DemoReply[] = [
+  {
+    markdown: true,
+    text:
+      "## Three ways to brew\n\nA **pour-over** is the clearest cup, and a *French press* is the heaviest. See the [ratios](https://example.com).\n\n" +
+      "- Grind fresh\n- Rinse the filter\n- Stop at `1:16`\n\n" +
+      "| Method | Ratio | Time |\n| --- | --- | --- |\n| Pour-over | 1:16 | 3 min |\n| Press | 1:15 | 4 min |\n\n" +
+      "```js\nconst dose = water / 16;\n```\n\n> Code blocks reveal plainly, so they stay readable.",
+    followUps: ["Show me a Markdown reply", "Stress test the decoder"],
+    sources: [],
+  },
+];
+
 const CATALOG: { test: (prompt: string) => boolean; replies: DemoReply[] }[] = [
+  { test: (prompt) => /markdown/i.test(prompt), replies: MARKDOWN },
   { test: (prompt) => /stress|raw tokens|stalled stream/i.test(prompt), replies: STRESS },
   { test: (prompt) => /coffee|autumn|roast|ethiopian|menu/i.test(prompt), replies: COFFEE },
   { test: (prompt) => /book|novel|read|library/i.test(prompt), replies: READING },
@@ -142,4 +160,5 @@ export const SAMPLE_PROMPTS = [
   "Why does this React list jump around?",
   "Plan a slow weekend in Lisbon",
   STRESS_PROMPT,
+  MARKDOWN_PROMPT,
 ];

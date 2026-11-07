@@ -34,6 +34,10 @@
       "types": "./dist/stream.d.ts",
       "default": "./dist/stream.js"
     },
+    "./markdown": {
+      "types": "./dist/markdown.d.ts",
+      "default": "./dist/markdown.js"
+    },
     "./dom": {
       "types": "./dist/dom.d.ts",
       "default": "./dist/dom.js"
@@ -51,7 +55,10 @@
   },
   "peerDependencies": {
     "react": ">=18",
-    "react-dom": ">=18"
+    "react-dom": ">=18",
+    "react-markdown": ">=10",
+    "remark-gfm": ">=4",
+    "remend": ">=1"
   },
   "engines": {
     "node": ">=20"
@@ -61,6 +68,15 @@
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "react-markdown": {
+      "optional": true
+    },
+    "remark-gfm": {
+      "optional": true
+    },
+    "remend": {
       "optional": true
     }
   }

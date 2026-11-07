@@ -129,6 +129,7 @@ type Config = {
   tuning: IntensityTuning;
   morph: boolean;
   reserve: boolean;
+  breaks: ReadonlySet<number> | undefined;
   placeholder: string;
 };
 
@@ -159,6 +160,7 @@ function resolveConfig(options: DecoderOptions): Config {
     tuning,
     morph,
     reserve: options.reserveSpace ?? false,
+    breaks: options.breaks && new Set(options.breaks),
     placeholder,
   };
 }
@@ -293,8 +295,8 @@ function windowRun(core: Core, painter: WindowPainter): ModeRun {
     },
     frame() {
       const { width, streamComplete } = core.config;
-      const { reserve } = core.config;
-      return buildFrame(core.parsed.pieces, core.cursor, width, streamComplete, false, paint.cells, core.floor, reserve);
+      const { reserve, breaks } = core.config;
+      return buildFrame(core.parsed.pieces, core.cursor, width, streamComplete, false, paint.cells, core.floor, reserve, breaks);
     },
     slices: () => paint.slices,
     isDone: () => core.config.streamComplete && (core.cursor >= cap() || total() === 0),
@@ -330,7 +332,8 @@ function chromaRun(core: Core): ModeRun {
       state = next;
       return true;
     },
-    frame: () => buildChromaFrame(core.parsed.pieces, core.cursor, state.cells, state.chips, core.config.reserve),
+    frame: () =>
+      buildChromaFrame(core.parsed.pieces, core.cursor, state.cells, state.chips, core.config.reserve, core.config.breaks),
     slices: () => NO_SLICES,
     isDone: () => core.config.streamComplete && core.cursor >= total() && chromaIdle(state),
     settledUpTo: () => firstUnsettled(state, Math.min(core.cursor, total())),
@@ -392,7 +395,7 @@ function morphRun(core: Core, start: number): ModeRun {
       roll();
       return true;
     },
-    frame: () => buildChromaFrame(core.parsed.pieces, core.cursor, cells, NO_CHIPS),
+    frame: () => buildChromaFrame(core.parsed.pieces, core.cursor, cells, NO_CHIPS, false, core.config.breaks),
     slices: () => NO_SLICES,
     isDone: () => live.size === 0 && covered >= total(),
     settledUpTo() {
@@ -436,7 +439,7 @@ function exitRun(core: Core, from: number): ModeRun {
       }
       return true;
     },
-    frame: () => buildChromaFrame(core.parsed.pieces, Math.ceil(head), cells, NO_CHIPS, true),
+    frame: () => buildChromaFrame(core.parsed.pieces, Math.ceil(head), cells, NO_CHIPS, true, core.config.breaks),
     slices: () => NO_SLICES,
     isDone: () => head <= 0,
     settledUpTo: () => 0,
@@ -565,7 +568,7 @@ export function createDecoder(
     let id = 0;
     for (const segment of segments) if (segment.type === "scramble") id = segment.id + 1;
     const text = cells.map((cell) => cell.real).join("");
-    return [...segments, { type: "scramble", id, text, cells }];
+    return [...segments, { type: "scramble", id, text, cells, start: total() }];
   }
 
   function newRun(): void {
@@ -784,7 +787,8 @@ export function createDecoder(
     const plain = settled || motionOff();
     const revealed = Math.min(core.cursor, count);
     const base = { slices: NO_SLICES, settled, revealed, total: count, phase: phase() };
-    if (gone) return { ...base, segments: plainFrame(pieces, 0, true), settledText: "" };
+    const { reserve, breaks } = core.config;
+    if (gone) return { ...base, segments: plainFrame(pieces, 0, true, breaks), settledText: "" };
     if (exit) return { ...base, segments: exit.frame(), settledText: plainPrefix(pieces, count) };
     if (waiting()) {
       const { placeholder } = core.config;
@@ -795,7 +799,7 @@ export function createDecoder(
     }
     return {
       ...base,
-      segments: withTail(plain ? plainFrame(pieces, revealed, core.config.reserve) : run.frame(), ghosts),
+      segments: withTail(plain ? plainFrame(pieces, revealed, reserve, breaks) : run.frame(), ghosts),
       slices: plain ? NO_SLICES : run.slices(),
       settledText: plainPrefix(pieces, plain ? revealed : run.settledUpTo()),
     };
