@@ -28,6 +28,15 @@
       ],
       "glitch-decode/core": [
         "./packages/glitch-decode/src/core.ts"
+      ],
+      "glitch-decode/stream": [
+        "./packages/glitch-decode/src/stream.tsx"
+      ],
+      "glitch-decode/dom": [
+        "./packages/glitch-decode/src/dom.ts"
+      ],
+      "glitch-decode/element": [
+        "./packages/glitch-decode/src/element.ts"
       ]
     }
   },

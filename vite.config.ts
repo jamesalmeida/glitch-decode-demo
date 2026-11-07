@@ -12,6 +12,9 @@ export default defineConfig({
     alias: [
       { find: /^glitch-decode\/styles\.css$/, replacement: packageSource("glitch.css") },
       { find: /^glitch-decode\/core$/, replacement: packageSource("core.ts") },
+      { find: /^glitch-decode\/stream$/, replacement: packageSource("stream.tsx") },
+      { find: /^glitch-decode\/dom$/, replacement: packageSource("dom.ts") },
+      { find: /^glitch-decode\/element$/, replacement: packageSource("element.ts") },
       { find: /^glitch-decode$/, replacement: packageSource("index.ts") },
     ],
   },

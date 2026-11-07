@@ -22,6 +22,11 @@ const tarball = join(work, JSON.parse(packed.toString())[0].filename);
 const firstLine = readFileSync(join(packageDir, "dist/index.js"), "utf8").split("\n", 1)[0];
 if (firstLine !== '"use client";') throw new Error(`dist/index.js lost "use client": ${firstLine}`);
 
+for (const entry of ["core", "dom", "element"]) {
+  const code = readFileSync(join(packageDir, `dist/${entry}.js`), "utf8");
+  if (/from\s*["']react/.test(code)) throw new Error(`dist/${entry}.js imports React`);
+}
+
 const examples = readdirSync(join(root, "examples")).filter((name) => only.length === 0 || only.includes(name));
 for (const name of examples) {
   console.log(`\n== ${name}`);

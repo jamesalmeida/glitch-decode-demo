@@ -7,10 +7,10 @@ export type { ChipRenderContext, GlitchTextProps, RenderChip } from "./paint/Gli
 export { useCellBoxes } from "./paint/useCellBoxes.ts";
 export type { CellBoxes } from "./paint/useCellBoxes.ts";
 export { useLineTear } from "./paint/useLineTear.ts";
-export type { LineTearOptions } from "./paint/useLineTear.ts";
+export type { TearOptions } from "./paint/tear.ts";
 export type { Box, SplitBand, SplitKind } from "./paint/geometry.ts";
 export { bandClip, clipOutBands } from "./paint/geometry.ts";
-export type { AnnounceMode } from "./useAnnouncer.ts";
+export type { AnnounceMode } from "./announce.ts";
 export { useGlitchDecode } from "./useGlitchDecode.ts";
 export type { GlitchDecodeState } from "./useGlitchDecode.ts";
 export type { DecodePhase, DecoderOptions, GlitchDecodeOptions, GlitchProgress, GlitchTrigger } from "./types.ts";

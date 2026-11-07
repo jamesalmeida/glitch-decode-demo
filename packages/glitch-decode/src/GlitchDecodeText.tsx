@@ -22,7 +22,8 @@ import { useLineTear } from "./paint/useLineTear.ts";
 import { mulberry32 } from "./random.ts";
 import { scaleForIntensity } from "./styles.ts";
 import type { GlitchDecodeOptions, GlitchTrigger } from "./types.ts";
-import { useAnnouncer, type AnnounceMode } from "./useAnnouncer.ts";
+import type { AnnounceMode } from "./announce.ts";
+import { useAnnouncer } from "./useAnnouncer.ts";
 import { useGlitchDecode } from "./useGlitchDecode.ts";
 
 /** Drive a reply from outside React's render cycle. */

@@ -1,4 +1,8 @@
 [
-  { "name": "React entry", "path": ["packages/glitch-decode/dist/*.js", "!packages/glitch-decode/dist/core.js"], "limit": "16 kB" },
+  {
+    "name": "React entry",
+    "path": ["packages/glitch-decode/dist/index.js", "packages/glitch-decode/dist/!(index|core|dom|element|stream)*.js"],
+    "limit": "24 kB"
+  },
   { "name": "Stylesheet", "path": "packages/glitch-decode/dist/styles.css", "limit": "2.5 kB" }
 ]

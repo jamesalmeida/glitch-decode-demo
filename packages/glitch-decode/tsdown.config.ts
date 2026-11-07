@@ -1,10 +1,16 @@
 import { defineConfig } from "tsdown";
 
 /** Entries that use React hooks. The bundler drops `"use client"` from sources, so it goes back on here. */
-const CLIENT_ENTRIES = new Set(["index"]);
+const CLIENT_ENTRIES = new Set(["index", "stream"]);
 
 export default defineConfig({
-  entry: { index: "src/index.ts", core: "src/core.ts" },
+  entry: {
+    index: "src/index.ts",
+    core: "src/core.ts",
+    stream: "src/stream.tsx",
+    dom: "src/dom.ts",
+    element: "src/element.ts",
+  },
   format: "esm",
   platform: "neutral",
   dts: true,

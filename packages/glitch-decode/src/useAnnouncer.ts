@@ -1,22 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-
-export type AnnounceMode = "sentences" | "final" | "off";
-
-/** Long enough for the last update to be read before the live region goes away. */
-const HANDOFF_MS = 1000;
-
-/** Whole sentences only, so a screen reader is never handed a word in pieces. */
-function sentencesOf(text: string, final: boolean): string[] {
-  const sentences: string[] = [];
-  let start = 0;
-  for (const match of text.matchAll(/[.!?…]+["')\]]*\s+|\n+/g)) {
-    const end = (match.index ?? 0) + match[0].length;
-    sentences.push(text.slice(start, end));
-    start = end;
-  }
-  if (final && start < text.length) sentences.push(text.slice(start));
-  return sentences;
-}
+import { HANDOFF_MS, announcement, type AnnounceMode } from "./announce.ts";
 
 export type Announcer = {
   /** Contents of the hidden region, one entry per sentence so each is announced once. */
@@ -43,10 +26,7 @@ export function useAnnouncer(settled: boolean, settledText: string, mode: Announ
 
   const exposed = settled && handedOver;
   const sentences = useMemo(() => {
-    if (exposed) return [];
-    if (mode === "final") return settled ? [settledText] : [];
-    // A placeholder is read once, not on each roll, because its text does not change.
-    return sentencesOf(settledText, settled || waiting);
+    return exposed ? [] : announcement(mode, settled, settledText, waiting);
   }, [exposed, mode, settled, settledText, waiting]);
 
   return { sentences, exposed };
