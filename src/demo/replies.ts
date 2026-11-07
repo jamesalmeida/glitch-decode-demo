@@ -107,7 +107,21 @@ function fallbacks(prompt: string): DemoReply[] {
   ];
 }
 
+export const STRESS_PROMPT = "Stress test the decoder";
+
+const STRESS: DemoReply[] = [
+  {
+    text:
+      "Emoji stay whole 🎉 even a family 👨‍👩‍👧 or a flag 🇵🇹, and skin tones land with their hand 👍🏽. {{🧪|stress.example|#7a5af8|https://example.com}}\n\n" +
+      "Template syntax stays literal, so {{ name|upper }} in Jinja and {{ price | currency }} in Vue are not chips.\n\n" +
+      "This last paragraph runs long on purpose. Pick the Raw tokens profile and it arrives a few characters at a time, cut wherever the split happens to fall, which is what a real model does and what a simulated stream usually hides. Then try Fast model, and watch the reveal hold its pace until the backlog gets long enough to be worth catching up on. Select some of the finished text while it streams, and notice that the selection stays put.",
+    followUps: ["Run it again with raw tokens", "What about a stalled stream"],
+    sources: [{ emoji: "🧪", domain: "stress.example", color: "#7a5af8" }],
+  },
+];
+
 const CATALOG: { test: (prompt: string) => boolean; replies: DemoReply[] }[] = [
+  { test: (prompt) => /stress|raw tokens|stalled stream/i.test(prompt), replies: STRESS },
   { test: (prompt) => /coffee|autumn|roast|ethiopian|menu/i.test(prompt), replies: COFFEE },
   { test: (prompt) => /book|novel|read|library/i.test(prompt), replies: READING },
   { test: (prompt) => /react|bug|typescript|glitch|jank|layout|component/i.test(prompt), replies: CODE },
@@ -127,4 +141,5 @@ export const SAMPLE_PROMPTS = [
   "What should I read on a rainy Sunday?",
   "Why does this React list jump around?",
   "Plan a slow weekend in Lisbon",
+  STRESS_PROMPT,
 ];

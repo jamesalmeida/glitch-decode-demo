@@ -1,38 +1,39 @@
-import { useCallback, useMemo, useState } from "react";
-import { ChatCard } from "./demo/ChatCard.tsx";
-import { Controls, type DecodeSettings } from "./demo/Controls.tsx";
+import { DECODE_STYLES, GlitchDecodeText, type DecodeStyleId } from "glitch-decode";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChatCard, type Turn } from "./demo/ChatCard.tsx";
+import { Controls } from "./demo/Controls.tsx";
 import { SendIcon } from "./demo/icons.tsx";
+import { readSettings, writeSettings } from "./demo/playground.ts";
 import { COFFEE_PROMPT, SAMPLE_PROMPTS, pickReply } from "./demo/replies.ts";
-import { DECODE_STYLES, DEFAULT_STYLE, type DecodeStyleId } from "glitch-decode";
 
-const INITIAL_PRESET = DECODE_STYLES[DEFAULT_STYLE];
-
-const INITIAL_SETTINGS: DecodeSettings = {
-  style: DEFAULT_STYLE,
-  speed: 1,
-  scrambleWidth: INITIAL_PRESET.scrambleWidth,
-  glow: INITIAL_PRESET.glow,
-  charset: INITIAL_PRESET.charset,
-  lines: INITIAL_PRESET.lines,
-  splitGlitch: INITIAL_PRESET.splitGlitch,
-};
+const MAX_TURNS = 12;
 
 export default function App() {
   const [prompt, setPrompt] = useState(COFFEE_PROMPT);
   const [draft, setDraft] = useState("");
   const [runId, setRunId] = useState(1);
   const [variant, setVariant] = useState(0);
-  const [settings, setSettings] = useState(INITIAL_SETTINGS);
+  const [settings, setSettings] = useState(() => readSettings(window.location.search));
+  const [history, setHistory] = useState<Turn[]>([]);
+  const [status, setStatus] = useState("Streaming text");
   const reply = useMemo(() => pickReply(prompt, variant), [prompt, variant]);
 
-  const send = useCallback((next: string) => {
-    const trimmed = next.trim().slice(0, 500);
-    if (!trimmed) return;
-    setPrompt(trimmed);
-    setDraft("");
-    setVariant(0);
-    setRunId((id) => id + 1);
-  }, []);
+  useEffect(() => {
+    window.history.replaceState(null, "", `${window.location.pathname}${writeSettings(settings)}`);
+  }, [settings]);
+
+  const send = useCallback(
+    (next: string) => {
+      const trimmed = next.trim().slice(0, 500);
+      if (!trimmed) return;
+      setHistory((turns) => [...turns, { id: runId, prompt, reply }].slice(-MAX_TURNS));
+      setPrompt(trimmed);
+      setDraft("");
+      setVariant(0);
+      setRunId((id) => id + 1);
+    },
+    [prompt, reply, runId],
+  );
 
   const replay = useCallback(() => {
     setRunId((id) => id + 1);
@@ -64,28 +65,41 @@ export default function App() {
         <header className="flex items-end justify-between gap-3 px-1">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-white/45">
-              Streaming text
+              <GlitchDecodeText
+                as="span"
+                text={status}
+                transition="morph"
+                variant={settings.style}
+                splitGlitch={false}
+                reducedMotion={settings.reducedMotion || undefined}
+                announce="off"
+              />
             </p>
-            <h1 className="mt-1 text-lg font-medium tracking-tight text-white/90">Glitch decode</h1>
+            <h1 className="mt-1 text-lg font-medium tracking-tight text-white/90">
+              <GlitchDecodeText
+                as="span"
+                text="Glitch decode"
+                trigger="hover"
+                variant={settings.style}
+                splitGlitch={false}
+                reducedMotion={settings.reducedMotion || undefined}
+                announce="off"
+              />
+            </h1>
           </div>
           <button type="button" className="replay" onClick={replay}>
             Replay
           </button>
         </header>
         <ChatCard
-          key={runId}
+          history={history}
           prompt={prompt}
           reply={reply}
           runId={runId}
-          style={settings.style}
-          speed={settings.speed}
-          scrambleWidth={settings.scrambleWidth}
-          glow={settings.glow}
-          charset={settings.charset}
-          lines={settings.lines}
-          splitGlitch={settings.splitGlitch}
+          settings={settings}
           onRegenerate={regenerate}
           onFollowUp={send}
+          onStatus={setStatus}
         />
         <form
           className="composer"

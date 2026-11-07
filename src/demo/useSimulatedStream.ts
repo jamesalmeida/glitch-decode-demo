@@ -1,16 +1,17 @@
-import { DECODE_STYLES, type DecodeStyleId } from "glitch-decode";
 import { useEffect, useState, type RefObject } from "react";
+import type { StreamProfile } from "./playground.ts";
 
 type StreamState = {
   runId: number;
   text: string;
   done: boolean;
+  failed: boolean;
 };
 
-/** 1× is the speed the preset was tuned at. */
-export function charIntervalFor(style: DecodeStyleId, speed: number): number {
-  return Math.round(DECODE_STYLES[style].charIntervalMs / Math.max(0.25, speed));
-}
+const STALL_MS = 3000;
+const THINKING_MS = 1100;
+/** How far through the reply the Error profile gives up. */
+const FAILS_AT = 0.55;
 
 function chunkSize(source: string, index: number): number {
   if (source.startsWith("{{", index)) {
@@ -42,16 +43,32 @@ function pauseMs(chunk: string, closesParagraph: boolean): number {
   return pause;
 }
 
+/** How a profile cuts the next token, and how long it waits first. */
+function nextToken(profile: StreamProfile, source: string, index: number) {
+  if (profile === "raw") {
+    // Any boundary at all, including inside a chip marker or an emoji.
+    const chunk = source.slice(index, index + 1 + Math.floor(Math.random() * 4));
+    return { size: chunk.length, pause: 8 + Math.random() * 16 };
+  }
+  if (profile === "fast") {
+    return { size: 20 + Math.floor(Math.random() * 60), pause: 30 + Math.random() * 40 };
+  }
+  const size = chunkSize(source, index);
+  return { size, pause: pauseMs(source.slice(index, index + size), source.charAt(index + size) === "\n") };
+}
+
 /**
- * Emit `source` in uneven chunks. Chip markers travel as a single token.
- * Playback speed scales the pauses and is read live so the slider doesn't restart the run.
+ * Emit `source` the way a profile says to. Playback speed scales the pauses and
+ * is read live, so the slider doesn't restart the run.
  */
 export function useSimulatedStream(
   source: string,
   runId: number,
   speedRef: RefObject<number>,
-): { text: string; done: boolean } {
-  const [state, setState] = useState<StreamState>({ runId, text: "", done: false });
+  profile: StreamProfile,
+  thinking: boolean,
+): { text: string; done: boolean; failed: boolean } {
+  const [state, setState] = useState<StreamState>({ runId, text: "", done: false, failed: false });
 
   useEffect(() => {
     const signal = { stop: false };
@@ -60,25 +77,36 @@ export function useSimulatedStream(
     const run = async () => {
       let acc = "";
       let index = 0;
+      let stalled = false;
+      if (thinking) await sleep(THINKING_MS);
       while (index < source.length) {
-        const size = chunkSize(source, index);
+        if (signal.stop) return;
+        const { size, pause } = nextToken(profile, source, index);
         const chunk = source.slice(index, index + size);
         index += size;
         const speed = Math.max(0.25, speedRef.current || 1);
-        await sleep(pauseMs(chunk, source.charAt(index) === "\n") / speed);
+        await sleep(pause / speed);
+        if (profile === "stall" && !stalled && index >= source.length / 2) {
+          stalled = true;
+          await sleep(STALL_MS / speed);
+        }
         if (signal.stop) return;
         acc += chunk;
-        setState({ runId, text: acc, done: false });
+        if (profile === "error" && index >= source.length * FAILS_AT) {
+          setState({ runId, text: acc, done: true, failed: true });
+          return;
+        }
+        setState({ runId, text: acc, done: false, failed: false });
       }
-      if (!signal.stop) setState({ runId, text: source, done: true });
+      if (!signal.stop) setState({ runId, text: source, done: true, failed: false });
     };
 
     void run();
     return () => {
       signal.stop = true;
     };
-  }, [source, runId, speedRef]);
+  }, [source, runId, speedRef, profile, thinking]);
 
-  if (state.runId !== runId) return { text: "", done: false };
-  return { text: state.text, done: state.done };
+  if (state.runId !== runId) return { text: "", done: false, failed: false };
+  return state;
 }

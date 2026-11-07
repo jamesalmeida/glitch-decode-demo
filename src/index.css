@@ -95,6 +95,39 @@ button:disabled {
   --glitch-chip-fg: #a3a3a3;
 }
 
+.turn {
+  margin-bottom: 1.8em;
+}
+
+.stream-note {
+  margin: 0.8em 0 0;
+  font-size: 0.68em;
+  color: #c9a227;
+}
+
+.card[data-light] {
+  background: #f6f5f1;
+  color: #1a1a1a;
+}
+
+.card[data-light] .user-bubble {
+  background: #e9e7e0;
+  color: #1a1a1a;
+}
+
+.card[data-light] .reply {
+  color: #1a1a1a;
+  --glitch-chip-bg: #e4e2da;
+  --glitch-chip-fg: #55534c;
+}
+
+.card[data-light] .follow-label,
+.card[data-light] .follow-item,
+.card[data-light] .icon-button,
+.card[data-light] .sources-pill {
+  color: #3a3a38;
+}
+
 .after {
   display: grid;
   grid-template-rows: 0fr;
@@ -507,6 +540,16 @@ button:disabled {
 .preset:hover {
   color: #f4f4f4;
   border-color: rgba(228, 255, 58, 0.55);
+}
+
+.code {
+  overflow-x: auto;
+  margin: 0 0 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 10px 12px;
+  color: #cfcfcf;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .replay-row {
