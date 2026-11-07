@@ -11,6 +11,11 @@
     "ai",
     "chat"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jamesalmeida/glitch-decode-demo.git",
+    "directory": "packages/glitch-decode"
+  },
   "type": "module",
   "sideEffects": [
     "**/*.css",

@@ -1,6 +1,6 @@
 # Glitch decode
 
-A small standalone demo of a streaming “glitch decode” for AI chat replies. The leading edge of the answer breaks into symbols, dither blocks, and flat color, split into lime and violet fringes. Each character settles on its own timer, a few settled ones flare back up, and now and then a band of a whole line tears sideways. When the stream finishes, the action row and follow-ups sharpen in.
+A streaming “glitch decode” for AI chat replies, as a library and a demo. The leading edge of the answer breaks into symbols, dither blocks, and flat color, split into lime and violet fringes. Each character settles on its own timer, a few settled ones flare back up, and now and then a band of a whole line tears sideways. When the stream finishes, the action row and follow-ups sharpen in.
 
 The reply is a simulated token stream. There is no API key and no model call.
 
@@ -26,63 +26,36 @@ This is a static Vite app. Import the repo on Vercel and leave the defaults (`np
 
 ## Try it
 
-The coffee prompt plays on load. Type your own question and send it — replies are canned, picked from the wording of the prompt, and streamed in uneven chunks. Some include inline source chips.
+The coffee prompt plays on load. Type your own question and send it. Replies are canned, picked from the wording of the prompt, and earlier turns stay on screen as finished messages. Some include inline source chips. "Stress test the decoder" has emoji and template syntax in it, and "Show me a Markdown reply" uses `GlitchMarkdown`.
 
 Controls under the card:
 
-- **Style** switches the decode preset and replays. Chroma split is the default, tuned frame by frame against the reference clip. Cyberpunk glitch is the muted version: a short scramble in dark gray, medium gray, darker blue, and cyan, with thin lines flickering across it. Scramble (classic) keeps the bright per-character version. Terminal, Soft blur, and Typewriter are the other presets. Each button shows that style's palette as separate color squares.
-- **Thin lines** turns the Cyberpunk and Terminal strokes on and off.
+- **Style** switches the decode preset and replays. Chroma split is the default, tuned frame by frame against the reference clip. Cyberpunk glitch is the muted version: a short scramble in dark gray, medium gray, darker blue, and cyan, with thin lines flickering across it. Each button shows that style's palette as separate color squares.
+- **Thin lines** turns the Cyberpunk and Static strokes on and off.
 - **Split line** turns the sideways glitch on and off. Chroma split tears a band out of a line and shifts it. Cyberpunk nudges the top half of a line and snaps it back.
+- **Thinking placeholder** waits a moment before the first token, and scrambles a placeholder until it arrives.
+- **Light card** switches the card and palettes to a light background.
+- **Reduced motion** previews the plain path without changing your OS setting.
+- **Stream** changes how the fake tokens arrive. Raw tokens split anywhere, even inside chips and emoji. Stall pauses halfway. Error stops partway and still settles.
 - **Speed** changes how fast characters settle and how fast the fake tokens arrive.
 - **Scramble** is the length of the scramble in characters. In Chroma split it sets how long a character stays live, so the zone shortens when the stream stalls.
+- **Intensity** calms the whole effect with one number.
 - **Glow** is the bloom on that edge only. Chroma split has none by default.
 - **Character set** is the glyph alphabet. Mixed is the union of Letters, Digits, Symbols, and Blocks. Chroma is the set from the clip. In Chroma split, `░▒▓` paint as dither blocks and `█` as a flat block of palette color.
-- **Replay** (beside the title, and again under the controls) runs the same answer again. The refresh icon on the card cycles to another take when one exists.
+- **Copy code** gives you the JSX for the current settings. Settings also live in the URL, so a link opens the same setup.
+- **Replay** runs the same answer again. The refresh icon on the card dissolves the reply and cycles to another take when one exists.
 
-`prefers-reduced-motion: reduce` skips the scramble and shows the text plainly.
+The label above the title morphs between states with `transition="morph"`, and the title plays on hover.
 
-## Reuse in another React app
+## Use it in your own app
 
-The effect is the `glitch-decode` package in `packages/glitch-decode`. It is not on npm yet, so for now build a tarball with `npm run build:package && npm pack -w glitch-decode` and install that.
+The effect is the `glitch-decode` package in `packages/glitch-decode`, and its [README](packages/glitch-decode/README.md) has the full docs. It is not on npm yet, so for now build a tarball and install that:
 
-```tsx
-import { GlitchDecodeText, useGlitchDecode } from "glitch-decode";
-import "glitch-decode/styles.css";
-
-<GlitchDecodeText
-  text={streamedText}
-  streamComplete={done}
-  resetKey={messageId}
-  onSettled={() => setShowActions(true)}
-/>
+```bash
+npm run build:package
+npm pack -w glitch-decode
 ```
 
-`text` is append-only. The reveal never runs ahead of the characters you have passed in. Set `streamComplete` when the upstream stream closes so the last of the scramble can clear. Change `resetKey` to play a new string from the start. Pass `style` to pick another preset. Every other option defaults from that preset.
+`examples/` has a Next.js App Router app, a Vite app, and an AI SDK app, all built against that tarball in CI.
 
-The hook is the same timing model if you want to render the segments yourself:
-
-```tsx
-const { segments, settled, plainText } = useGlitchDecode(streamedText, {
-  streamComplete: done,
-  resetKey: messageId,
-  scrambleWidth: 8,
-});
-```
-
-Each segment is settled text, a scramble run (real characters plus the glyph cells to paint on top), or a chip. Keep the real scramble characters in the layout and draw the glyphs over them — that is what stops the line from jumping when the alphabet re-rolls.
-
-### Chips
-
-Inline sources are markers in the string, not HTML:
-
-```text
-…less than the blend. {{☕|roastlog.co|#1f8f4e}}
-```
-
-The marker is `{{emoji|label|#hex}}`. It appears as a chip once the reveal reaches it. `toPlainText()` swaps markers for their labels, which is what the copy button uses.
-
-### Motion
-
-The hook follows `prefers-reduced-motion`. Pass `reducedMotion` to force either path. In a server-rendered app, render the component on the client (`"use client"`, or `ssr: false`) so the media query is read in the browser.
-
-The demo is Vite + React + TypeScript + Tailwind. The package is plain React and CSS. `examples/` has a Next.js App Router app and a Vite app, built against the tarball in CI.
+The demo is Vite + React + TypeScript + Tailwind.

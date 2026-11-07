@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { createRef, useState, type RefObject } from "react";
+import { createRef, useRef, useState, type RefObject } from "react";
 import { afterEach, describe, test, vi } from "vitest";
 import { GlitchDecodeText, type GlitchDecodeHandle } from "./GlitchDecodeText.tsx";
+import { GlitchPaint } from "./paint/GlitchPaint.tsx";
+import { GlitchText } from "./paint/GlitchText.tsx";
+import { useCellBoxes } from "./paint/useCellBoxes.ts";
 import { defineDecodeStyle } from "./styles.ts";
+import { useGlitchDecode } from "./useGlitchDecode.ts";
 
 afterEach(cleanup);
 
@@ -347,4 +351,23 @@ test("a placeholder is read once, and intensity scales the glow", async () => {
   await wait(120);
   assert.equal(sr(container)?.textContent, "Thinking");
   assert.equal(screen.getByTestId("x").style.getPropertyValue("--glitch-glow"), "0.4");
+});
+
+test("the custom renderer from the README works", async () => {
+  function MyBubble({ text, done }: { text: string; done: boolean }) {
+    const decoded = useGlitchDecode(text, { streamComplete: done, variant: "classic", charIntervalMs: 4 });
+    const flowRef = useRef<HTMLDivElement>(null);
+    const { boxes, measured, register } = useCellBoxes(flowRef, decoded.segments);
+    return (
+      <div className={measured ? "glitch-decode is-measured" : "glitch-decode"} data-testid="x">
+        <div className="glitch-flow" ref={flowRef}>
+          <GlitchText segments={decoded.segments} register={register} />
+          <GlitchPaint segments={decoded.segments} slices={decoded.slices} boxes={boxes} />
+        </div>
+      </div>
+    );
+  }
+  render(<MyBubble text="Hello" done />);
+  await wait(250);
+  assert.equal(screen.getByTestId("x").textContent, "Hello");
 });

@@ -28,6 +28,5 @@ Publishing is off for now. To turn it on:
 
 1. Add a `LICENSE` and a `license` field in `packages/glitch-decode/package.json`.
 2. Make the repo public, and remove `"private": true` from `packages/glitch-decode/package.json`.
-3. Add `repository` to that `package.json`, which npm provenance requires.
-4. Publish the first version by hand, then set up npm trusted publishing for `release.yml`.
-5. Set the repo variable `RELEASE_ENABLED` to `true`.
+3. Publish the first version by hand, then set up npm trusted publishing for `release.yml`.
+4. Set the repo variable `RELEASE_ENABLED` to `true`.

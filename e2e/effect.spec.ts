@@ -261,3 +261,18 @@ test("morphing a status label keeps its height and resolves", async ({ page }) =
   await expect(page.locator(".glitch-layer")).toHaveText("Reading 3 sources");
   await page.waitForFunction(() => document.querySelector("[data-settled='true']"));
 });
+
+test("a plain host stylesheet wins, with no !important", async ({ page }) => {
+  await page.addStyleTag({
+    content: ".glitch-chip { background: rgb(1, 2, 3); } .glitch-decode { --glitch-color-a: rgb(4, 5, 6); }",
+  });
+  await mount(page, { text: "Hi {{x|y|#fff}} there", animate: false });
+  const colors = await page.evaluate(() => {
+    const chip = document.querySelector(".glitch-chip");
+    const root = document.querySelector(".glitch-decode");
+    if (!chip || !root) throw new Error("not mounted");
+    return { chip: getComputedStyle(chip).backgroundColor, fringe: getComputedStyle(root).getPropertyValue("--chroma-a") };
+  });
+  expect(colors.chip).toBe("rgb(1, 2, 3)");
+  expect(colors.fringe).toContain("rgb(4, 5, 6)");
+});
