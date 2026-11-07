@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { HANDOFF_MS, announcement, type AnnounceMode } from "./announce.ts";
+import { HANDOFF_MS, announcement, type AnnounceMode, type Announcement } from "./announce.ts";
 
-export type Announcer = {
-  /** Contents of the hidden region, one entry per sentence so each is announced once. */
-  sentences: string[];
+export type Announcer = Announcement & {
   /** True once the visible text is the only copy, and is safe to expose. */
   exposed: boolean;
 };
@@ -13,10 +11,24 @@ export type Announcer = {
  * that is the hidden region. Once settled, the region gets the rest of the text
  * and then hands over to the visible text.
  */
-export function useAnnouncer(settled: boolean, settledText: string, mode: AnnounceMode, waiting = false): Announcer {
+export function useAnnouncer(
+  settled: boolean,
+  settledText: string,
+  mode: AnnounceMode,
+  waiting = false,
+  resetKey?: string | number,
+): Announcer {
   // A reply that starts settled has nothing to announce.
   const [handedOver, setHandedOver] = useState(settled);
+  const [earlier, setEarlier] = useState(settled ? settledText : "");
+  const [lastKey, setLastKey] = useState(resetKey);
+
   if (!settled && handedOver) setHandedOver(false);
+  if (settled && handedOver && earlier !== settledText) setEarlier(settledText);
+  if (lastKey !== resetKey) {
+    setLastKey(resetKey);
+    setEarlier("");
+  }
 
   useEffect(() => {
     if (!settled) return;
@@ -25,9 +37,10 @@ export function useAnnouncer(settled: boolean, settledText: string, mode: Announ
   }, [settled, mode]);
 
   const exposed = settled && handedOver;
-  const sentences = useMemo(() => {
-    return exposed ? [] : announcement(mode, settled, settledText, waiting);
-  }, [exposed, mode, settled, settledText, waiting]);
+  const spoken = useMemo(
+    () => announcement(mode, settled, settledText, waiting, earlier),
+    [mode, settled, settledText, waiting, earlier],
+  );
 
-  return { sentences, exposed };
+  return exposed ? { earlier: "", sentences: [], exposed } : { ...spoken, exposed };
 }

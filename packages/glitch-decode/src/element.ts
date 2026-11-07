@@ -19,6 +19,7 @@ export class GlitchDecodeElement extends Base {
     "text",
     "variant",
     "stream-complete",
+    "streaming",
     "animate",
     "char-interval-ms",
     "scramble-width",
@@ -29,16 +30,22 @@ export class GlitchDecodeElement extends Base {
     "glow",
     "placeholder",
     "transition",
+    "exiting",
   ];
 
   #view: GlitchView | null = null;
+  /** What the reply had received when it was last mounted, or before it ever was. */
+  #text = "";
+  #finished = false;
 
   #options(): MountOptions {
     const animate = this.getAttribute("animate");
     const transition = this.getAttribute("transition");
+    // Text in an attribute is whole unless the page says it is still streaming.
+    const whole = this.hasAttribute("text") && !this.hasAttribute("streaming");
     return {
       variant: (this.getAttribute("variant") ?? undefined) as MountOptions["variant"],
-      streamComplete: this.hasAttribute("stream-complete") ? true : undefined,
+      streamComplete: this.hasAttribute("stream-complete") || whole || undefined,
       animate: animate === null ? undefined : animate !== "false",
       charIntervalMs: numberOf(this.getAttribute("char-interval-ms")),
       scrambleWidth: numberOf(this.getAttribute("scramble-width")),
@@ -49,26 +56,32 @@ export class GlitchDecodeElement extends Base {
       glow: numberOf(this.getAttribute("glow")),
       placeholder: this.getAttribute("placeholder") ?? undefined,
       transition: transition === "morph" || transition === "reveal" ? transition : undefined,
+      exiting: this.hasAttribute("exiting"),
     };
   }
 
   connectedCallback(): void {
     if (this.#view) return;
-    const text = this.getAttribute("text");
     this.#view = mount(this, {
       ...this.#options(),
-      // Text in an attribute is whole unless the page says it is still streaming.
-      streamComplete: this.hasAttribute("stream-complete") || (text !== null && !this.hasAttribute("streaming")) || undefined,
-      text: text ?? "",
+      text: this.getAttribute("text") ?? this.#text,
+      animate: this.#finished && this.#text !== "" ? false : this.#options().animate,
       onSettled: () => this.dispatchEvent(new CustomEvent("settled")),
       onExited: () => this.dispatchEvent(new CustomEvent("exited")),
       onProgress: (detail) => this.dispatchEvent(new CustomEvent("progress", { detail })),
     });
+    if (this.#finished) this.#view.finish();
   }
 
   disconnectedCallback(): void {
-    this.#view?.destroy();
-    this.#view = null;
+    // Moving a node disconnects and reconnects it in one step, and that must not lose the reply.
+    queueMicrotask(() => {
+      if (this.isConnected || !this.#view) return;
+      this.#text = this.#view.decoder.getText();
+      this.#finished = this.#view.decoder.getSnapshot().settled;
+      this.#view.destroy();
+      this.#view = null;
+    });
   }
 
   attributeChangedCallback(name: string, _before: string | null, after: string | null): void {
@@ -79,12 +92,14 @@ export class GlitchDecodeElement extends Base {
 
   /** Strings stream into the reply. Nodes are appended as usual. */
   override append(...nodes: Array<Node | string>): void {
-    if (this.#view && nodes.every((node) => typeof node === "string")) this.#view.append(nodes.join(""));
-    else super.append(...nodes);
+    if (!nodes.every((node) => typeof node === "string")) super.append(...nodes);
+    else if (this.#view) this.#view.append(nodes.join(""));
+    else this.#text += nodes.join("");
   }
 
   finish(): void {
-    this.#view?.finish();
+    if (this.#view) this.#view.finish();
+    else this.#finished = true;
   }
 
   skip(): void {

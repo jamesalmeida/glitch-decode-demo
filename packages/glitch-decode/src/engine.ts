@@ -262,6 +262,20 @@ export function toPlainText(source: string, chips: boolean | readonly ChipData[]
   return out;
 }
 
+/** The parse cut off after `limit` characters. */
+export function piecesUpTo(pieces: Piece[], limit: number): Piece[] {
+  const kept: Piece[] = [];
+  let seen = 0;
+  for (const piece of pieces) {
+    if (piece.kind === "char") {
+      if (seen >= limit) break;
+      seen += 1;
+    }
+    kept.push(piece);
+  }
+  return kept;
+}
+
 /** The first `limit` characters of a parse, with chips swapped for their labels. */
 export function plainPrefix(pieces: Piece[], limit: number): string {
   let out = "";
@@ -281,7 +295,14 @@ export function plainPrefix(pieces: Piece[], limit: number): string {
 function samePiece(left: Piece | undefined, right: Piece | undefined): boolean {
   if (!left || !right || left.kind !== right.kind) return false;
   if (left.kind === "char" && right.kind === "char") return left.ch === right.ch;
-  return left.kind === "chip" && right.kind === "chip" && left.label === right.label && left.at === right.at;
+  if (left.kind !== "chip" || right.kind !== "chip") return false;
+  return (
+    left.label === right.label &&
+    left.at === right.at &&
+    left.emoji === right.emoji &&
+    left.color === right.color &&
+    left.href === right.href
+  );
 }
 
 /** How many characters two parses share from the start. A chip counts as a whole. */

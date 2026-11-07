@@ -101,3 +101,35 @@ describe("server-sent events", () => {
     assert.deepEqual(text, ["hi"]);
   });
 });
+
+describe("aborting", () => {
+  test("an iterable stuck on its next chunk still ends", async () => {
+    const abort = new AbortController();
+    async function* stuck() {
+      yield "first";
+      await new Promise(() => {});
+    }
+    setTimeout(() => abort.abort(), 10);
+    assert.deepEqual(await collect(stuck(), { signal: abort.signal }), ["first"]);
+  });
+
+  test("a request that never answers still ends", async () => {
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 10);
+    assert.deepEqual(await collect(new Promise<Response>(() => {}), { signal: abort.signal }), []);
+  });
+
+  test("a response that answers after the abort is cancelled", async () => {
+    const abort = new AbortController();
+    let cancelled = false;
+    const body = new ReadableStream({ cancel: () => void (cancelled = true) });
+    abort.abort();
+    await collect(Promise.resolve(new Response(body)), { signal: abort.signal });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(cancelled, true);
+  });
+});
+
+test("a trailing carriage return at the end of a stream is not kept", async () => {
+  assert.deepEqual(await collect(bytes("data: end\r"), { format: "sse" }), ["end"]);
+});

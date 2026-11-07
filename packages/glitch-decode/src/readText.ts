@@ -20,14 +20,28 @@ function isStream(source: unknown): source is ReadableStream<Uint8Array | string
   return typeof (source as ReadableStream | null)?.getReader === "function";
 }
 
+const ABORTED = Symbol("aborted");
+
+/** Stop waiting the moment the signal fires, even if the promise never settles. */
+function orAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T | typeof ABORTED> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.resolve(ABORTED);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => resolve(ABORTED);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 async function* readStream(stream: ReadableStream<Uint8Array | string>, signal?: AbortSignal) {
   const reader = stream.getReader();
   const cancel = () => void reader.cancel().catch(() => {});
+  if (signal?.aborted) cancel();
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    while (!signal?.aborted) {
+    while (true) {
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done || signal?.aborted) return;
       yield value;
     }
   } finally {
@@ -36,8 +50,28 @@ async function* readStream(stream: ReadableStream<Uint8Array | string>, signal?:
   }
 }
 
+/** A generator can sit in `next()` forever, so the wait has to race the signal. */
+async function* readIterable(iterable: AsyncIterable<string | Uint8Array>, signal?: AbortSignal) {
+  const iterator = iterable[Symbol.asyncIterator]();
+  try {
+    while (true) {
+      const step = await orAbort(iterator.next(), signal);
+      if (step === ABORTED || step.done) return;
+      yield step.value;
+    }
+  } finally {
+    void Promise.resolve(iterator.return?.()).catch(() => {});
+  }
+}
+
 async function* chunksOf(source: TextSource, signal?: AbortSignal): AsyncGenerator<Uint8Array | string> {
-  const resolved = await source;
+  const pending = Promise.resolve(source);
+  const resolved = await orAbort(pending, signal);
+  if (resolved === ABORTED) {
+    // The request may still answer later, so close that response when it does.
+    void pending.then((late) => (isResponse(late) ? late.body?.cancel() : undefined)).catch(() => {});
+    return;
+  }
   if (isResponse(resolved)) {
     if (!resolved.ok) throw new Error(`Stream request failed with status ${resolved.status}`);
     if (resolved.body) yield* readStream(resolved.body, signal);
@@ -47,10 +81,7 @@ async function* chunksOf(source: TextSource, signal?: AbortSignal): AsyncGenerat
     yield* readStream(resolved, signal);
     return;
   }
-  for await (const chunk of resolved) {
-    if (signal?.aborted) return;
-    yield chunk;
-  }
+  yield* readIterable(resolved, signal);
 }
 
 /** A multi-byte character can be split across chunks, so bytes go through one streaming decoder. */
@@ -99,7 +130,7 @@ async function* serverSentEvents(texts: AsyncIterable<string>, select: NonNullab
       end = buffer.search(/\r\n|\r|\n/);
     }
   }
-  if (buffer) readLine(buffer);
+  if (buffer) readLine(buffer.replace(/\r$/, ""));
   const last = dispatch();
   if (last) yield last;
 }

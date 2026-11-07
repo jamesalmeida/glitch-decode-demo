@@ -153,16 +153,20 @@ const FINISHED: DecoderSnapshot = {
   revealed: Number.POSITIVE_INFINITY,
   total: 0,
   phase: "settled",
+  settleCount: 0,
 };
 const noSubscribe = () => () => {};
 
 /** Only runs near the live edge change from frame to frame, so only they re-render. */
-function useSelected<T>(select: (snapshot: DecoderSnapshot) => T): T {
+function useSelected<T>(key: string, select: (snapshot: DecoderSnapshot) => T): T {
   const { decoder } = useContext(Runs);
-  const cache = useRef<{ snapshot: DecoderSnapshot; value: T } | null>(null);
+  const cache = useRef<{ snapshot: DecoderSnapshot; key: string; value: T } | null>(null);
   const read = () => {
     const snapshot = decoder?.getSnapshot() ?? FINISHED;
-    if (cache.current?.snapshot !== snapshot) cache.current = { snapshot, value: select(snapshot) };
+    // A run can grow without the snapshot changing, so its range is part of the key.
+    if (cache.current?.snapshot !== snapshot || cache.current.key !== key) {
+      cache.current = { snapshot, key, value: select(snapshot) };
+    }
     return cache.current.value;
   };
   return useSyncExternalStore(decoder?.subscribe ?? noSubscribe, read, read);
@@ -172,8 +176,9 @@ type RunProps = { "data-start": number; "data-end": number; "data-plain"?: strin
 
 function GlitchRun({ "data-start": start, "data-end": end, "data-plain": plain, children }: RunProps) {
   const { instant, interactive, register } = useContext(Runs);
-  const view = useSelected((snapshot) => viewOf(snapshot, Number(start), Number(end)));
-  const revealed = useSelected((snapshot) => (plain ? snapshot.revealed : 0));
+  const range = `${start}-${end}`;
+  const view = useSelected(range, (snapshot) => viewOf(snapshot, Number(start), Number(end)));
+  const revealed = useSelected(range, (snapshot) => (plain ? snapshot.revealed : 0));
   if (instant || view === "whole") return <>{children}</>;
   if (view === "hidden") return null;
   if (plain) return <>{graphemes(String(children)).slice(0, Math.max(0, revealed - Number(start))).join("")}</>;
@@ -185,7 +190,7 @@ type BlockProps = { node?: unknown; "data-glitch-at"?: number };
 function makeBlock(tag: string) {
   return function Block({ node: _node, "data-glitch-at": at, ...props }: BlockProps) {
     const { instant } = useContext(Runs);
-    const reached = useSelected((snapshot) => snapshot.phase !== "decoding" || snapshot.revealed > Number(at ?? 0));
+    const reached = useSelected(String(at), (snapshot) => snapshot.phase !== "decoding" || snapshot.revealed > Number(at ?? 0));
     return instant || reached ? createElement(tag, props) : null;
   };
 }
@@ -279,7 +284,8 @@ export function GlitchMarkdown({
 }: GlitchMarkdownProps) {
   const pending = useRef<MarkdownPlan>(EMPTY_PLAN);
   const [plan, setPlan] = useState(EMPTY_PLAN);
-  const source = options.streamComplete || !repair ? text : repair(text);
+  const whole = options.streamComplete ?? (options.animate === false || (options.trigger ?? "mount") !== "mount");
+  const source = whole || !repair ? text : repair(text);
 
   const plugins = useMemo(
     () => [
@@ -307,12 +313,19 @@ export function GlitchMarkdown({
     if (pending.current.plain !== plan.plain) setPlan(pending.current);
   });
 
-  const decoded = useGlitchDecode(plan.plain, { ...options, chips: false, breaks: plan.breaks });
+  // The plan lands a beat after the first render, and empty text must not settle before it does.
+  const planned = plan.plain !== "" || text.trim() === "";
+  const decoded = useGlitchDecode(plan.plain, {
+    ...options,
+    streamComplete: planned ? options.streamComplete : false,
+    chips: false,
+    breaks: plan.breaks,
+  });
   const { decoder, preset, segments, slices, settled, settledText, phase } = decoded;
 
   const flowRef = useRef<HTMLDivElement>(null);
   const { boxes, measured, register } = useCellBoxes(flowRef, segments);
-  const { sentences, exposed } = useAnnouncer(settled, settledText, announce, phase === "waiting");
+  const { earlier, sentences, exposed } = useAnnouncer(settled, settledText, announce, phase === "waiting", options.resetKey);
   const glowAmount = Math.min(1, Math.max(0, glow ?? preset.glow)) * scaleForIntensity(options.intensity).glow;
 
   const context = useMemo<RunContext>(
@@ -339,6 +352,7 @@ export function GlitchMarkdown({
       data-settled={settled ? "true" : "false"}
       data-phase={phase}
     >
+      {earlier ? <div className="glitch-sr">{earlier}</div> : null}
       <div
         className="glitch-sr"
         aria-live={announce === "off" ? undefined : "polite"}

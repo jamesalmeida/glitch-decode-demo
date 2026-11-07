@@ -79,7 +79,7 @@ export type GlitchDecodeOptions = Omit<DecoderOptions, "colorScheme"> & {
   colorScheme?: ColorScheme | "auto";
   /** Change this to restart the reveal from the first character. */
   resetKey?: string | number;
-  /** Fires once the scramble has cleared after `streamComplete`, and once per `resetKey`. */
+  /** Fires once per run, when the scramble has cleared or `skip()` ended it. Not called when nothing played. */
   onSettled?: () => void;
   /**
    * When to play. `mount` plays at once. `inView` plays the first time it enters

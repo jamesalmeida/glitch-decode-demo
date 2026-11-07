@@ -16,6 +16,7 @@ import {
   isGap,
   liveScrambleWidth,
   parseText,
+  piecesUpTo,
   plainFrame,
   plainPrefix,
   plainCells,
@@ -62,6 +63,8 @@ export type DecoderSnapshot = {
   /** Characters received so far. */
   total: number;
   phase: DecodePhase;
+  /** How many runs have played to the end. A change is the moment to fire `onSettled`. */
+  settleCount: number;
 };
 
 export type Decoder = {
@@ -99,8 +102,8 @@ const FIRST_FRAME_MS = 16;
 const MIN_CHAR_INTERVAL_MS = 4;
 const MIN_ROLL_MS = 16;
 
-/** A row of noise has no words, and a figure space keeps it the width of real characters. */
-const NOISE_ROW = "\u2007".repeat(10);
+/** A row of noise has no words. Every style can draw it, even the ones that show the real character. */
+const NOISE_ROW = "▒".repeat(10);
 /** Nobody wants to wait for a reply to leave. */
 const EXIT_MS = 400;
 /** Where a placeholder sits in the decode, so it stays noisy without ever resolving. */
@@ -133,11 +136,11 @@ type Config = {
   placeholder: string;
 };
 
-function resolveConfig(options: DecoderOptions): Config {
+function resolveConfig(options: DecoderOptions, finished: boolean): Config {
   const preset = resolveLook(options.variant, options.colorScheme, options.palette);
   const tuning = scaleForIntensity(options.intensity);
-  const morph = options.transition === "morph" && preset.mode !== "typewriter";
   const off = tuning.width === 0;
+  const morph = options.transition === "morph" && preset.mode !== "typewriter" && !off;
   const placeholder = options.placeholder === true ? NOISE_ROW : options.placeholder || "";
   return {
     preset,
@@ -152,7 +155,7 @@ function resolveConfig(options: DecoderOptions): Config {
     look: lookFor(preset),
     maxLagMs: Math.max(1, options.maxLagMs ?? DEFAULT_MAX_LAG_MS),
     // Text that is morphing or not animated is whole, so there is no stream to wait for.
-    streamComplete: options.streamComplete ?? (options.transition === "morph" || options.animate === false),
+    streamComplete: finished || (options.streamComplete ?? (options.transition === "morph" || options.animate === false)),
     reducedMotion: options.reducedMotion ?? false,
     animate: options.animate ?? true,
     sparks: options.sparks ?? true,
@@ -243,8 +246,9 @@ function chromaOptions(core: Core, sparks: boolean): ChromaStepOptions {
 
 /** A cell for any mode, `progress` of the way from noise to the real character. */
 function noiseCell(core: Core, real: string, progress: number): Cell {
-  const { mode, charset, chance, look } = core.config;
-  if (isGap(real)) return { real, glyph: real, highlight: null, tint: null };
+  const { mode, charset, chance, look, tuning } = core.config;
+  // With the scramble off nothing is ever noise, however a run got here.
+  if (isGap(real) || tuning.width === 0) return { real, glyph: real, highlight: null, tint: null };
   if (mode === "chroma") return chromaCell(real, progress, chromaOptions(core, false), core.random);
   if (mode === "typewriter") return { real, glyph: real, highlight: null, tint: null };
   if (mode === "soft") {
@@ -416,6 +420,8 @@ function morphRun(core: Core, start: number): ModeRun {
 function exitRun(core: Core, from: number): ModeRun {
   const band = Math.max(4, Math.min(core.config.width || 8, 16));
   const rate = Math.max(from / EXIT_MS, 1 / core.config.interval);
+  // Text that never showed stays out of it, or the element would grow as it left.
+  const pieces = piecesUpTo(core.parsed.pieces, from);
   let head = from;
   let cells = new Map<number, Cell>();
   let rollAcc = 0;
@@ -439,7 +445,7 @@ function exitRun(core: Core, from: number): ModeRun {
       }
       return true;
     },
-    frame: () => buildChromaFrame(core.parsed.pieces, Math.ceil(head), cells, NO_CHIPS, true, core.config.breaks),
+    frame: () => buildChromaFrame(pieces, Math.ceil(head), cells, NO_CHIPS, true, core.config.breaks),
     slices: () => NO_SLICES,
     isDone: () => head <= 0,
     settledUpTo: () => 0,
@@ -454,6 +460,11 @@ const RUNS: Record<StyleMode, (core: Core) => ModeRun> = {
   soft: (core) => windowRun(core, paintSoft),
   typewriter: (core) => windowRun(core, paintTypewriter),
 };
+
+function sameChips(left: DecoderOptions["chips"], right: DecoderOptions["chips"]): boolean {
+  if (left === right) return true;
+  return Array.isArray(left) && Array.isArray(right) && JSON.stringify(left) === JSON.stringify(right);
+}
 
 function frameScheduler(): Scheduler {
   const hasFrames = typeof requestAnimationFrame === "function";
@@ -487,17 +498,22 @@ export function createDecoder(
   let source = initialText;
   let stable = "";
 
+  /** Set by `finish`. It outlives option updates, and `reset` clears it. */
+  let finished = false;
   /** Set by `skip`. Later text lands at once until `reset`. */
   let skipped = false;
   /** Set by `replay`, which plays even with `animate: false`. */
   let replaying = false;
   let settled = false;
+  /** A run is under way, so settling counts as finishing one. */
+  let playing = false;
+  let settleCount = 0;
 
   let reveal = { acc: 0, rate: 0 };
   const makeRandom = () => (options.seed === undefined ? Math.random : mulberry32(options.seed));
 
   const core: Core = {
-    config: resolveConfig(options),
+    config: resolveConfig(options, false),
     parsed: NO_TEXT,
     cursor: 0,
     floor: 0,
@@ -523,6 +539,8 @@ export function createDecoder(
   /** Old characters past the end of the text, dissolving. */
   let ghosts: Cell[] = NO_CELLS;
   let ghostAcc = 0;
+  /** The `chips` option the current parse used. */
+  let parsedChips: Config["chips"] = core.config.chips;
   /** Set while `exiting` plays. */
   let exit: ModeRun | null = null;
   let gone = false;
@@ -579,6 +597,9 @@ export function createDecoder(
     settled = true;
     replaying = false;
     ghosts = NO_CELLS;
+    waitingCells = NO_CELLS;
+    if (playing) settleCount += 1;
+    playing = false;
     core.cursor = total();
     core.floor = total();
     reveal = { acc: 0, rate: 0 };
@@ -614,25 +635,30 @@ export function createDecoder(
     const chipsOn = core.config.chips !== false;
     const nextStable = stableSource(source, core.config.streamComplete, chipsOn);
     const previous = core.parsed;
-    const next = nextStable === stable && previous !== NO_TEXT ? previous : parseText(nextStable, core.config.chips);
-    if (next === previous) return;
+    const chipsChanged = parsedChips !== core.config.chips;
+    if (nextStable === stable && previous !== NO_TEXT && !chipsChanged) return;
+    const next = parseText(nextStable, core.config.chips);
+    parsedChips = core.config.chips;
 
-    const appended = nextStable.startsWith(stable);
+    // Chips can change what the same string means, so that case compares what was parsed.
+    const appended = nextStable.startsWith(stable) && !chipsChanged;
     stable = nextStable;
     const shared = appended ? previous.chars.length : commonPrefixLength(previous.pieces, next.pieces);
     const rewritten = shared < previous.chars.length || (!appended && shared < next.chars.length);
     const wasWaiting = previous.chars.length === 0 && waitingCells.length > 0;
     core.parsed = next;
+    if (settled || gone || chipsChanged) dirty = true;
 
     if (wasWaiting && next.chars.length > 0) {
       // The placeholder dissolves while the reply takes over its place.
-      ghosts = motionOff() ? NO_CELLS : waitingCells;
+      ghosts = motionOff() || settled || instant() ? NO_CELLS : waitingCells;
       waitingCells = NO_CELLS;
       dirty = true;
     }
     if (rewritten && core.config.morph && !instant() && !motionOff()) {
       dissolve(previous.chars.slice(next.chars.length));
       settled = false;
+      playing = true;
       core.floor = shared;
       run = morphRun(core, shared);
       dirty = true;
@@ -646,6 +672,7 @@ export function createDecoder(
     }
     if (settled && next.chars.length > shared && !instant()) {
       settled = false;
+      playing = true;
       core.cursor = shared;
       core.floor = shared;
       newRun();
@@ -658,14 +685,18 @@ export function createDecoder(
   function applyOptions(patch: DecoderOptions): void {
     let changed = false;
     for (const key of Object.keys(patch) as Array<keyof DecoderOptions>) {
-      if (patch[key] !== options[key]) changed = true;
+      if (key === "chips" ? !sameChips(patch.chips, options.chips) : patch[key] !== options[key]) changed = true;
     }
     if (!changed) return;
 
     const before = core.config;
     const seedChanged = patch.seed !== undefined && patch.seed !== options.seed;
-    options = { ...options, ...patch };
-    core.config = resolveConfig(options);
+    // An inline array is new on every render, so keep the old one while it says the same thing.
+    const chips = sameChips(patch.chips, options.chips) ? options.chips : patch.chips;
+    // Only a real change to false undoes `finish()`, not the same prop arriving again.
+    if (patch.streamComplete === false && options.streamComplete !== false) finished = false;
+    options = { ...options, ...patch, chips };
+    core.config = resolveConfig(options, finished);
     if (seedChanged) core.random = makeRandom();
 
     if (core.config.mode !== before.mode) {
@@ -679,11 +710,16 @@ export function createDecoder(
     const streamReopened = before.streamComplete && !core.config.streamComplete && before.animate === core.config.animate;
     if (settled && streamReopened && !instant()) {
       settled = false;
+      playing = true;
       dirty = true;
     }
     if (!settled && (before.width !== core.config.width || before.reducedMotion !== core.config.reducedMotion)) dirty = true;
     if (!before.streamComplete && core.config.streamComplete) dirty = true;
-    if (before.reducedMotion && !core.config.reducedMotion) core.floor = core.cursor;
+    if (before.reducedMotion && !core.config.reducedMotion) {
+      // Everything on screen is finished, so the animation picks up at the head.
+      core.floor = core.cursor;
+      newRun();
+    }
     if (before.reserve !== core.config.reserve || before.placeholder !== core.config.placeholder) dirty = true;
     if (!before.reducedMotion && core.config.reducedMotion) ghosts = NO_CELLS;
     if (Boolean(options.exiting) !== (exit !== null || gone)) applyExit();
@@ -786,10 +822,10 @@ export function createDecoder(
     const count = total();
     const plain = settled || motionOff();
     const revealed = Math.min(core.cursor, count);
-    const base = { slices: NO_SLICES, settled, revealed, total: count, phase: phase() };
+    const base = { slices: NO_SLICES, settled, revealed, total: count, phase: phase(), settleCount };
     const { reserve, breaks } = core.config;
     if (gone) return { ...base, segments: plainFrame(pieces, 0, true, breaks), settledText: "" };
-    if (exit) return { ...base, segments: exit.frame(), settledText: plainPrefix(pieces, count) };
+    if (exit) return { ...base, segments: exit.frame(), settledText: plainPrefix(pieces, revealed) };
     if (waiting()) {
       const { placeholder } = core.config;
       const segments: GlitchSegment[] = motionOff()
@@ -812,6 +848,7 @@ export function createDecoder(
     core.ids = { next: 1 };
     reveal = { acc: 0, rate: 0 };
     settled = false;
+    playing = !instant();
     ghosts = NO_CELLS;
     waitingCells = NO_CELLS;
     newRun();
@@ -826,6 +863,7 @@ export function createDecoder(
     publish();
   }
 
+  playing = !instant();
   applyText();
   jumpIfUnanimated();
   checkSettled();
@@ -851,13 +889,18 @@ export function createDecoder(
       refresh();
     },
     finish() {
-      applyOptions({ streamComplete: true });
+      finished = true;
+      const before = core.config;
+      core.config = resolveConfig(options, finished);
+      if (!before.streamComplete) dirty = true;
       refresh();
     },
     reset(text) {
       if (text !== undefined) source = text;
       skipped = false;
       replaying = false;
+      finished = false;
+      core.config = resolveConfig(options, finished);
       stable = "";
       core.parsed = NO_TEXT;
       restart();
@@ -876,10 +919,11 @@ export function createDecoder(
       refresh();
     },
     scramble() {
-      if (motionOff() || total() === 0) return;
+      if (motionOff() || total() === 0 || core.config.tuning.width === 0) return;
       skipped = false;
       replaying = true;
       settled = false;
+      playing = true;
       core.floor = 0;
       run = morphRun(core, 0);
       dirty = true;

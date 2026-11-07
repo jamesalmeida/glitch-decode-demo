@@ -106,6 +106,7 @@ export function mount(element: HTMLElement, initial: MountOptions = {}): GlitchV
 
   const decoder = createDecoder({ ...decoderOptions(), text: options.text });
 
+  const knownText = span("glitch-sr");
   const sr = span("glitch-sr");
   const flow = span("glitch-flow");
   const base = span("glitch-base");
@@ -114,7 +115,7 @@ export function mount(element: HTMLElement, initial: MountOptions = {}): GlitchV
   base.append(layer, overlays);
   flow.append(base);
   element.classList.add("glitch-decode");
-  element.replaceChildren(sr, flow);
+  element.replaceChildren(knownText, sr, flow);
 
   /** Finished blocks keep their node, so a selection inside them survives. */
   const blocks = new Map<number, { text: string; node: HTMLElement }>();
@@ -124,9 +125,12 @@ export function mount(element: HTMLElement, initial: MountOptions = {}): GlitchV
   let stopTear: (() => void) | null = null;
   let handoff: ReturnType<typeof setTimeout> | undefined;
   let exposed = decoder.getSnapshot().settled;
-  let lastSettled = exposed;
+  let earlier = exposed ? decoder.getSnapshot().settledText : "";
+  /** Set once `mount` has returned, so a callback can use the view it was given. */
+  let started = false;
+  let seenSettles = 0;
   let lastGone = false;
-  let lastRevealed = -1;
+  let lastProgress = { revealed: decoder.getSnapshot().revealed, settled: exposed };
   let spoken: string[] = [];
 
   const look = () => resolveLook(options.variant, decoderOptions().colorScheme, options.palette);
@@ -266,7 +270,10 @@ export function mount(element: HTMLElement, initial: MountOptions = {}): GlitchV
       }, mode === "off" ? 0 : HANDOFF_MS);
     }
     const text = settled ? snapshot.settledText || decoder.getText() : snapshot.settledText;
-    const next = exposed ? [] : announcement(mode, settled, text, snapshot.phase === "waiting");
+    if (settled && exposed) earlier = text;
+    const said = announcement(mode, settled, text, snapshot.phase === "waiting", earlier);
+    const next = exposed ? [] : said.sentences;
+    knownText.textContent = exposed ? "" : said.earlier;
     // Only ever add sentences, so each is announced once.
     const shared = spoken.length <= next.length && spoken.every((sentence, index) => sentence === next[index]);
     if (!shared) sr.replaceChildren();
@@ -288,13 +295,17 @@ export function mount(element: HTMLElement, initial: MountOptions = {}): GlitchV
   }
 
   function fireCallbacks(snapshot: DecoderSnapshot): void {
-    if (snapshot.revealed !== lastRevealed) {
-      lastRevealed = snapshot.revealed;
-      options.onProgress?.({ revealed: snapshot.revealed, total: snapshot.total, settled: snapshot.settled });
+    if (!started) return;
+    const { revealed, total, settled, settleCount, phase } = snapshot;
+    if (revealed !== lastProgress.revealed || settled !== lastProgress.settled) {
+      lastProgress = { revealed, settled };
+      options.onProgress?.({ revealed, total, settled });
     }
-    if (snapshot.settled && !lastSettled) options.onSettled?.();
-    lastSettled = snapshot.settled;
-    const gone = snapshot.phase === "gone";
+    if (settleCount !== seenSettles) {
+      seenSettles = settleCount;
+      options.onSettled?.();
+    }
+    const gone = phase === "gone";
     if (gone && !lastGone) options.onExited?.();
     lastGone = gone;
   }
@@ -322,6 +333,11 @@ export function mount(element: HTMLElement, initial: MountOptions = {}): GlitchV
 
   render();
   decoder.start();
+  // A callback can use the returned view, so anything from the first render waits until it exists.
+  queueMicrotask(() => {
+    started = true;
+    render();
+  });
 
   return {
     decoder,

@@ -586,3 +586,141 @@ test("reserveSpace keeps the unrevealed text in the layout", () => {
   const chip = decoder.getSnapshot().segments.find((segment) => segment.type === "chip");
   assert.equal(chip?.type === "chip" ? chip.phase : "", "hidden");
 });
+
+describe("from the review", () => {
+  test("finish outlives option updates, and reset clears it", () => {
+    const decoder = createDecoder({ variant: "classic", streamComplete: false });
+    decoder.append("Hi");
+    decoder.finish();
+    runUntilSettled(decoder);
+    decoder.setOptions({ glow: 0.5, streamComplete: false } as never);
+    assert.equal(decoder.getSnapshot().settled, true, "the same value again does not undo finish");
+    decoder.reset("");
+    decoder.append("Hello {{☕|la");
+    assert.equal(decoder.getSnapshot().settled, false);
+    assert.equal(decoder.getSnapshot().total, 6, "hold-back is on again for the next reply");
+  });
+
+  test("an unset streamComplete does not undo finish", () => {
+    const decoder = createDecoder({ variant: "classic" });
+    decoder.append("Hi");
+    decoder.finish();
+    decoder.update("Hi", { streamComplete: undefined, glow: 0.2 } as never);
+    runUntilSettled(decoder);
+    assert.equal(decoder.getSnapshot().settled, true);
+  });
+
+  test("chips that arrive after the text still land", () => {
+    const decoder = createDecoder({ text: "Costs less.", animate: false });
+    decoder.setOptions({ chips: [{ at: 5, emoji: "☕", label: "LATE", color: "#000" }] });
+    assert.equal(shown(decoder.getSnapshot()), "CostsLATE less.");
+  });
+
+  test("chips: false applied later takes effect", () => {
+    const decoder = createDecoder({ text: "a{{x|y|#fff}}b", animate: false });
+    decoder.setOptions({ chips: false });
+    assert.equal(shown(decoder.getSnapshot()), "a{{x|y|#fff}}b");
+  });
+
+  test("an equal inline chips array does nothing", () => {
+    const list = () => [{ at: 1, emoji: "c", label: "l", color: "#000" }];
+    const decoder = createDecoder({ text: "abc", animate: false, chips: list() });
+    const before = decoder.getSnapshot();
+    let notified = 0;
+    decoder.subscribe(() => (notified += 1));
+    decoder.setOptions({ chips: list() });
+    assert.equal(notified, 0);
+    assert.equal(decoder.getSnapshot(), before);
+  });
+
+  test.each([
+    ["skip", (decoder: Decoder) => decoder.skip()],
+    ["animate off", (decoder: Decoder) => decoder.setOptions({ animate: false })],
+  ])("placeholder noise never outlives %s before the first token", (_name, act) => {
+    const decoder = createDecoder({ variant: "classic", placeholder: "Thinking" });
+    act(decoder);
+    decoder.append("Hello");
+    decoder.finish();
+    assert.equal(shown(decoder.getSnapshot()), "Hello");
+    assert.equal(live(decoder.getSnapshot()), 0);
+  });
+
+  test("settleCount counts runs that played, not text that never did", () => {
+    const played = createDecoder({ text: "Hi", streamComplete: true, reducedMotion: true });
+    assert.equal(played.getSnapshot().settleCount, 1, "reduced motion still finishes a run");
+    played.reset("Next");
+    assert.equal(played.getSnapshot().settleCount, 2);
+
+    const history = createDecoder({ text: "Hi", animate: false });
+    assert.equal(history.getSnapshot().settleCount, 0);
+    history.reset("Next");
+    assert.equal(history.getSnapshot().settleCount, 0);
+
+    const flipped = createDecoder({ text: "Hi", streamComplete: true });
+    flipped.setOptions({ animate: false });
+    assert.equal(flipped.getSnapshot().settleCount, 1, "this one had started");
+  });
+
+  test("a rewrite of a settled reply always reaches the snapshot", () => {
+    const chip = createDecoder({ text: "x{{a|b|#111}}", animate: false });
+    chip.setText("x{{a|b|#222}}");
+    const segment = chip.getSnapshot().segments.find((item) => item.type === "chip");
+    assert.equal(segment?.type === "chip" ? segment.color : "", "#222");
+
+    const accent = createDecoder({ text: "cafe", animate: false });
+    accent.setText("cafe\u0301");
+    assert.equal(shown(accent.getSnapshot()), "cafe\u0301");
+  });
+
+  test.each(DECODE_STYLE_ORDER)("intensity 0 has no noise at all in %s", (variant) => {
+    const noisy = (decoder: Decoder) => {
+      for (const segment of decoder.getSnapshot().segments) {
+        if (segment.type !== "scramble") continue;
+        for (const cell of segment.cells) assert.equal(cell.glyph, cell.real);
+      }
+    };
+    const morph = createDecoder({ variant, intensity: 0, text: "Searching", transition: "morph", animate: false });
+    morph.setOptions({ animate: true });
+    morph.setText("Reading");
+    noisy(morph);
+    runUntilSettled(morph);
+    assert.equal(shown(morph.getSnapshot()), "Reading");
+
+    const scramble = createDecoder({ variant, intensity: 0, text: "Hover me", animate: false });
+    scramble.scramble();
+    assert.equal(scramble.getSnapshot().settled, true);
+
+    const waiting = createDecoder({ variant, intensity: 0, placeholder: "Thinking" });
+    noisy(waiting);
+
+    const leaving = createDecoder({ variant, intensity: 0, text: "Bye now", animate: false });
+    leaving.setOptions({ exiting: true });
+    leaving.advance(100);
+    noisy(leaving);
+  });
+
+  test("exiting mid-reveal keeps to what had shown", () => {
+    const decoder = createDecoder({ variant: "classic", text: "One. Two. Three. Four.", maxLagMs: Number.POSITIVE_INFINITY });
+    for (let frame = 0; frame < 6; frame += 1) decoder.advance(16);
+    const { revealed } = decoder.getSnapshot();
+    decoder.setOptions({ exiting: true });
+    decoder.advance(16);
+    const snapshot = decoder.getSnapshot();
+    const size = snapshot.segments.reduce((sum, item) => sum + (item.type === "chip" ? 0 : item.text.length), 0);
+    assert.ok(size <= revealed, `${size} > ${revealed}`);
+    assert.ok(snapshot.settledText.length <= revealed);
+  });
+
+  test("turning reduced motion off mid-stream does not scramble what is finished", () => {
+    const decoder = createDecoder({ variant: "chroma", text: "x".repeat(200), reducedMotion: true });
+    decoder.setOptions({ reducedMotion: false });
+    decoder.advance(60);
+    assert.ok(live(decoder.getSnapshot()) <= 3, "at most a spark or two");
+  });
+
+  test.each(["soft", "typewriter"] as const)("placeholder: true is visible in %s", (variant) => {
+    const decoder = createDecoder({ variant, placeholder: true });
+    const glyphs = decoder.getSnapshot().segments.flatMap((item) => (item.type === "scramble" ? item.cells : []));
+    assert.ok(glyphs.some((cell) => cell.glyph.trim() !== "" && cell.glyph !== "\u2007"));
+  });
+});

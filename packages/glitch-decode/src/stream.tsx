@@ -38,7 +38,10 @@ function isAbort(error: unknown): boolean {
 }
 
 /** Read a stream into state, with one update per frame however fast it arrives. */
-export function useTextStream(source: (() => TextSource) | null, options: TextStreamOptions = {}): TextStream {
+export function useTextStream(
+  source: ((signal: AbortSignal) => TextSource) | null,
+  options: TextStreamOptions = {},
+): TextStream {
   const { streamKey, format, selectText, signal } = options;
   const latest = useRef({ source, format, selectText, signal });
   useIsomorphicLayoutEffect(() => {
@@ -61,21 +64,24 @@ export function useTextStream(source: (() => TextSource) | null, options: TextSt
 
     let text = "";
     let cancelFrame: (() => void) | null = null;
+    /** This run was replaced, so nothing from it may reach state. A plain `abort()` still ends the reply. */
+    let replaced = false;
     setState(STARTING);
 
     const run = async () => {
       let error: Error | null = null;
       try {
-        const reader = readText(current.source?.() as TextSource, {
+        const reader = readText(current.source?.(abort.signal) as TextSource, {
           format: current.format,
           selectText: current.selectText,
           signal: abort.signal,
         });
         for await (const chunk of reader) {
+          if (replaced) return;
           text += chunk;
           cancelFrame ??= nextFrame(() => {
             cancelFrame = null;
-            setState((prev) => ({ ...prev, text }));
+            if (!replaced) setState((prev) => ({ ...prev, text }));
           });
         }
       } catch (caught) {
@@ -86,12 +92,17 @@ export function useTextStream(source: (() => TextSource) | null, options: TextSt
         cancelFrame?.();
         cancelFrame = null;
         // Errors and aborts end the reply too, or it would never settle.
-        setState({ text, done: true, error });
+        if (!replaced) setState({ text, done: true, error });
       }
     };
-    void run();
+    // StrictMode unmounts straight after the first mount, so wait a tick and only call `source` once.
+    queueMicrotask(() => {
+      if (!replaced) void run();
+    });
 
     return () => {
+      replaced = true;
+      cancelFrame?.();
       outer?.removeEventListener("abort", forward);
       abort.abort();
     };
@@ -106,8 +117,11 @@ export type GlitchDecodeStreamProps<T extends ElementType = "div"> = Omit<
   "text" | "streamComplete" | "handleRef"
 > &
   Pick<StreamOptions, "format" | "selectText"> & {
-    /** Called once per run. Return a `fetch` promise, a `Response`, a stream, or an async iterable. */
-    source: (() => TextSource) | null;
+    /**
+     * Called once per run. Return a `fetch` promise, a `Response`, a stream, or an
+     * async iterable. Pass `signal` to `fetch`, so an abort cancels the request.
+     */
+    source: ((signal: AbortSignal) => TextSource) | null;
     /** Fires if the stream fails. The text received so far still settles. */
     onError?: (error: Error) => void;
   };

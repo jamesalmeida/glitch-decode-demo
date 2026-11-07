@@ -16,9 +16,28 @@ export function sentencesOf(text: string, final: boolean): string[] {
   return sentences;
 }
 
-/** What the hidden region should hold right now. */
-export function announcement(mode: AnnounceMode, settled: boolean, settledText: string, waiting: boolean): string[] {
-  if (mode === "final") return settled ? [settledText] : [];
+export type Announcement = {
+  /** Text that was already read, or was never new. It stays available, but is not announced again. */
+  earlier: string;
+  /** New text for the live region. */
+  sentences: string[];
+};
+
+/**
+ * What the hidden copy should hold right now. `earlier` is the text the reader
+ * already had, so a replay or a continuation only announces what is new.
+ */
+export function announcement(
+  mode: AnnounceMode,
+  settled: boolean,
+  settledText: string,
+  waiting: boolean,
+  earlier: string,
+): Announcement {
+  const related = settledText.startsWith(earlier) || earlier.startsWith(settledText);
+  const known = related ? earlier : "";
+  const fresh = settledText.slice(known.length);
+  if (mode === "final") return { earlier: known, sentences: settled && fresh ? [fresh] : [] };
   // A placeholder is read once, not on each roll, because its text does not change.
-  return sentencesOf(settledText, settled || waiting);
+  return { earlier: known, sentences: sentencesOf(fresh, settled || waiting) };
 }

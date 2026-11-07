@@ -148,6 +148,7 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
     exiting,
     onExited,
     reserveSpace,
+    breaks,
     trigger = "mount",
     announce = "sentences",
     renderChip,
@@ -184,6 +185,7 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
     exiting,
     onExited,
     reserveSpace,
+    breaks,
     trigger,
     onSettled,
     onProgress,
@@ -222,7 +224,7 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
     reach: tuning.tearReach,
   });
   const { boxes, measured, register } = useCellBoxes(flowRef, segments);
-  const { sentences, exposed } = useAnnouncer(settled, settledText, announce, phase === "waiting");
+  const { earlier, sentences, exposed } = useAnnouncer(settled, settledText, announce, phase === "waiting", resetKey);
 
   const tightBreaks = preset.mode === "chroma";
   const glowAmount = Math.min(1, Math.max(0, glow ?? preset.glow)) * tuning.glow;
@@ -249,6 +251,7 @@ function GlitchDecodeTextImpl(props: GlitchDecodeTextProps<ElementType>, ref: Fo
       data-settled={settled ? "true" : "false"}
       data-phase={phase}
     >
+      {earlier ? <span className="glitch-sr">{earlier}</span> : null}
       <span
         className="glitch-sr"
         aria-live={announce === "off" ? undefined : "polite"}

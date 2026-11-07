@@ -89,3 +89,54 @@ test("GlitchDecodeStream plays a fetch-style source and settles, even when it fa
   assert.equal(screen.getByTestId("x").dataset.settled, "true");
   assert.equal(onError.mock.calls.length, 1);
 });
+
+describe("restarting and aborting", () => {
+  function openStream() {
+    let push: (text: string) => void = () => {};
+    const stream = new ReadableStream<string>({
+      start(controller) {
+        push = (text) => controller.enqueue(text);
+      },
+    });
+    return { stream, push: (text: string) => push(text) };
+  }
+
+  test("an old stream can never write to the new one", async () => {
+    const first = openStream();
+    const second = openStream();
+    const { result, rerender } = renderHook(({ id }) => useTextStream(() => (id === 1 ? first.stream : second.stream), { streamKey: id }), {
+      initialProps: { id: 1 },
+    });
+    await act(async () => first.push("old "));
+    await waitFor(() => assert.equal(result.current.text, "old "));
+    rerender({ id: 2 });
+    await act(async () => second.push("new"));
+    await waitFor(() => assert.equal(result.current.text, "new"));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    assert.equal(result.current.text, "new");
+    assert.equal(result.current.done, false, "the new stream is still open");
+  });
+
+  test("StrictMode calls the source once", async () => {
+    const start = vi.fn(() => tokens("a"));
+    const { result } = renderHook(() => useTextStream(() => start()), { reactStrictMode: true });
+    await waitFor(() => assert.equal(result.current.done, true));
+    assert.equal(start.mock.calls.length, 1);
+    assert.equal(result.current.text, "a");
+  });
+
+  test("the source gets a signal, and abort settles a stuck reply", async () => {
+    let seen: AbortSignal | undefined;
+    const { result } = renderHook(() =>
+      useTextStream((signal) => {
+        seen = signal;
+        return new Promise<Response>(() => {});
+      }),
+    );
+    await waitFor(() => assert.ok(seen));
+    act(() => result.current.abort());
+    await waitFor(() => assert.equal(result.current.done, true));
+    assert.equal(seen?.aborted, true);
+    assert.equal(result.current.error, null);
+  });
+});

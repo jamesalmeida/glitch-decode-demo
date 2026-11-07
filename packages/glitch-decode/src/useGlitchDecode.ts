@@ -96,8 +96,6 @@ export function useGlitchDecode(text: string | undefined, options: GlitchDecodeO
   const resetKey = options.resetKey ?? 0;
   const decoderOptions = toDecoderOptions(options, reducedMotion, colorScheme);
   const controlled = text !== undefined;
-  // Uncontrolled replies end through `finish()`, which an unset prop must not undo.
-  if (!controlled && options.streamComplete === undefined) delete decoderOptions.streamComplete;
 
   const [decoder] = useState(() => createDecoder({ ...decoderOptions, text }));
   const lastResetKey = useRef(resetKey);
@@ -128,17 +126,18 @@ export function useGlitchDecode(text: string | undefined, options: GlitchDecodeO
   });
 
   const { phase } = snapshot;
-  const wasGone = useRef(phase === "gone");
+  const wasGone = useRef(false);
   useEffect(() => {
     if (phase === "gone" && !wasGone.current) callbacks.current.onExited?.();
     wasGone.current = phase === "gone";
   }, [phase]);
 
-  const wasSettled = useRef(snapshot.settled);
+  const { settleCount } = snapshot;
+  const seenSettles = useRef(0);
   useEffect(() => {
-    if (snapshot.settled && !wasSettled.current) callbacks.current.onSettled?.();
-    wasSettled.current = snapshot.settled;
-  }, [snapshot.settled]);
+    if (settleCount !== seenSettles.current) callbacks.current.onSettled?.();
+    seenSettles.current = settleCount;
+  }, [settleCount]);
 
   // After layout, so reading `scrollHeight` inside the callback is accurate.
   const { revealed, total, settled } = snapshot;
@@ -163,7 +162,7 @@ export function useGlitchDecode(text: string | undefined, options: GlitchDecodeO
     slices: snapshot.slices,
     settled,
     plainText,
-    settledText: settled ? plainText : snapshot.settledText,
+    settledText: snapshot.settledText,
     revealed,
     total,
     phase,

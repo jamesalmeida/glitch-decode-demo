@@ -96,3 +96,38 @@ describe("GlitchMarkdown", () => {
     }
   });
 });
+
+describe("from the review", () => {
+  test("finished Markdown is never trimmed by stream repair", () => {
+    for (const [text, expected] of [
+      ["Price: 5*", "Price: 5*"],
+      ["Totals\n\n| a | b |", "| a | b |"],
+      ["Done\n\n1.", "<ol"],
+    ] as const) {
+      const html = renderToString(<GlitchMarkdown text={text} animate={false} />);
+      assert.ok(html.includes(expected), text);
+    }
+  });
+
+  test("a live reply renders empty on the server, like plain text does", () => {
+    const html = renderToString(<GlitchMarkdown text="# Hi there" streamComplete />);
+    assert.ok(!html.includes("Hi there"));
+    assert.ok(html.includes('data-settled="false"'));
+  });
+
+  test("a new chunk never flashes past the reveal", async () => {
+    const props = { variant: "classic", charIntervalMs: 16, maxLagMs: 1e9, sparks: false } as const;
+    const { container, rerender } = render(<GlitchMarkdown {...props} text="Short start." />);
+    await wait(500);
+    rerender(<GlitchMarkdown {...props} text={`Short start.${" And a lot more text arrives.".repeat(3)}`} />);
+    const shown = container.querySelector(".glitch-layer")?.textContent ?? "";
+    assert.ok(shown.length < 30, shown);
+  });
+
+  test("onSettled fires once for a reply that was complete from the start", async () => {
+    let settles = 0;
+    render(<GlitchMarkdown text="Hello" variant="classic" charIntervalMs={4} streamComplete onSettled={() => (settles += 1)} />);
+    await wait(300);
+    assert.equal(settles, 1);
+  });
+});

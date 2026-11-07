@@ -80,14 +80,14 @@ const { messages, status } = useChat();
 ```tsx
 import { GlitchDecodeStream } from "glitch-decode/stream";
 
-<GlitchDecodeStream source={() => fetch("/api/chat", { method: "POST", body })} resetKey={message.id} />;
+<GlitchDecodeStream source={(signal) => fetch("/api/chat", { method: "POST", body, signal })} resetKey={message.id} />;
 ```
 
-The function runs once per `resetKey`, so writing it inline is safe. A function cannot cross from a server component, so render this from a client component. For Server-Sent Events, pull the text out of each event:
+The function runs once per `resetKey`, so writing it inline is safe. Pass `signal` along, so an abort or a new `resetKey` cancels the request. A function cannot cross from a server component, so render this from a client component. For Server-Sent Events, pull the text out of each event:
 
 ```tsx
 <GlitchDecodeStream
-  source={() => fetch("/api/chat")}
+  source={(signal) => fetch("/api/chat", { signal })}
   format="sse"
   selectText={(data) => (data === "[DONE]" ? null : JSON.parse(data).delta)}
   onError={report}
@@ -184,7 +184,7 @@ Or as a web component, which uses light DOM so your fonts and stylesheet apply n
 <glitch-decode variant="chroma" text="Decoding…"></glitch-decode>
 ```
 
-Attributes cover the simple options, in kebab case. Strings passed to `.append()` stream in, `.finish()` ends the reply, and it dispatches `settled`, `progress`, and `exited` events. In Vue:
+Attributes cover the simple options, in kebab case. A `text` attribute counts as the whole reply, unless you add `streaming`. Strings passed to `.append()` stream in, `.finish()` ends the reply, the `exiting` attribute dissolves it, and it dispatches `settled`, `progress`, and `exited` events. In Vue:
 
 ```vue
 <template>
@@ -218,7 +218,7 @@ onBeforeUnmount(() => view.destroy());
 | `resetKey` | | Change it to start over. |
 | `animate` | `true` | `false` for finished text. |
 | `as` | `"div"` | The root element. |
-| `onSettled` | | Fires once per run, when the scramble clears. Not called when nothing played. |
+| `onSettled` | | Fires once per run, when the scramble clears or `skip()` ends it. Not called when nothing played. |
 | `onProgress` | | `{ revealed, total, settled }`, after layout, at most once a frame. |
 | `onExited` | | Fires once, when `exiting` finishes. |
 | `maxLagMs` | `1500` | The longest the reveal may trail the text. `Infinity` keeps a fixed speed. |
@@ -308,7 +308,7 @@ Flat blocks and hairlines are drawn from the palette, so use `palette` for those
 
 ## Accessibility
 
-There is exactly one copy of the reply for assistive tech at any moment. While a reply animates, the visible text is hidden and a hidden region holds the finished sentences, so a screen reader hears each one once. A second after settling, the region clears and the visible text takes over.
+There is exactly one copy of the reply for assistive tech at any moment. While a reply animates, the visible text is hidden and a hidden region holds the finished sentences, so a screen reader hears each one once. A second after settling, the region clears and the visible text takes over. A replay or a continuation only announces what is new.
 
 If your app already wraps messages in `role="log"`, pass `announce="off"`, or the reply is announced twice.
 

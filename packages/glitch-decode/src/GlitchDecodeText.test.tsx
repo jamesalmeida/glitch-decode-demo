@@ -371,3 +371,65 @@ test("the custom renderer from the README works", async () => {
   await wait(250);
   assert.equal(screen.getByTestId("x").textContent, "Hello");
 });
+
+describe("from the review", () => {
+  test("reduced motion still fires onSettled, once per run", async () => {
+    const onSettled = vi.fn();
+    const { rerender } = render(<GlitchDecodeText text="Hi" streamComplete reducedMotion onSettled={onSettled} resetKey="a" />);
+    await wait(10);
+    assert.equal(onSettled.mock.calls.length, 1);
+    rerender(<GlitchDecodeText text="Hi" streamComplete reducedMotion onSettled={onSettled} resetKey="b" />);
+    await wait(10);
+    assert.equal(onSettled.mock.calls.length, 2);
+  });
+
+  test("exiting at mount under reduced motion fires onExited", async () => {
+    const onExited = vi.fn();
+    render(<GlitchDecodeText text="Hi" exiting reducedMotion onExited={onExited} />);
+    await wait(10);
+    assert.equal(onExited.mock.calls.length, 1);
+  });
+
+  test("finish on a controlled reply survives a re-render", async () => {
+    const handle = createRef<GlitchDecodeHandle>() as RefObject<GlitchDecodeHandle>;
+    const { rerender } = render(<GlitchDecodeText handleRef={handle} text="Hi" variant="classic" charIntervalMs={4} data-testid="x" />);
+    act(() => handle.current.finish());
+    rerender(<GlitchDecodeText handleRef={handle} text="Hi" variant="classic" charIntervalMs={4} data-testid="x" glow={0.5} />);
+    await wait(200);
+    assert.equal(screen.getByTestId("x").dataset.settled, "true");
+  });
+
+  test("uncontrolled replies start over on a new resetKey, and hold back again", async () => {
+    const handle = createRef<GlitchDecodeHandle>() as RefObject<GlitchDecodeHandle>;
+    const view = (key: string) => <GlitchDecodeText handleRef={handle} resetKey={key} placeholder="Thinking" variant="classic" data-testid="x" />;
+    const { rerender } = render(view("a"));
+    act(() => handle.current.append("Done"));
+    act(() => handle.current.finish());
+    rerender(view("b"));
+    assert.equal(screen.getByTestId("x").dataset.phase, "waiting");
+  });
+
+  test("breaks stays off the DOM", () => {
+    render(<GlitchDecodeText text="Hi" animate={false} breaks={[1]} data-testid="x" />);
+    assert.equal(screen.getByTestId("x").getAttribute("breaks"), null);
+  });
+
+  test("a replay announces nothing, and a continuation only what is new", async () => {
+    const handle = createRef<GlitchDecodeHandle>() as RefObject<GlitchDecodeHandle>;
+    const props = { handleRef: handle, variant: "classic", charIntervalMs: 4, scrambleWidth: 2 } as const;
+    const { container, rerender } = render(<GlitchDecodeText {...props} text="First one. Second one. " streamComplete />);
+    await wait(1400);
+    const live = () => container.querySelector("[aria-live]")?.textContent;
+    assert.equal(live(), "");
+
+    act(() => handle.current.replay());
+    await wait(40);
+    assert.equal(live(), "");
+    assert.ok(container.textContent?.includes("First one. Second one."));
+    await wait(1400);
+
+    rerender(<GlitchDecodeText {...props} text="First one. Second one. Third one. " streamComplete />);
+    await wait(200);
+    assert.equal(live(), "Third one. ");
+  });
+});
