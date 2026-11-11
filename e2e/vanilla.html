@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>glitch-decode vanilla</title>
+    <link rel="stylesheet" href="/packages/glitch-decode/src/glitch.css" />
+    <style>
+      body {
+        background: #1a1a1a;
+        color: #e4e4e4;
+        font: 16px/1.6 system-ui;
+        width: 640px;
+      }
+    </style>
+  </head>
+  <body>
+    <glitch-decode id="reply" variant="cyberpunk" char-interval-ms="8" text="This page has no framework and no build step for the markup."></glitch-decode>
+    <div id="mounted"></div>
+    <script type="module">
+      import "/packages/glitch-decode/src/element.ts";
+      import { mount } from "/packages/glitch-decode/src/dom.ts";
+      window.view = mount(document.getElementById("mounted"), { variant: "chroma", charIntervalMs: 8 });
+    </script>
+  </body>
+</html>

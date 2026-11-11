@@ -1,27 +1,52 @@
-"use client";
-
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { GlitchDecodeText } from "../glitch/GlitchDecodeText.tsx";
-import { toPlainText } from "../glitch/engine.ts";
-import type { DecodeStyleId } from "../glitch/styles.ts";
+import { GlitchDecodeText, toPlainText } from "glitch-decode";
+import { GlitchMarkdown } from "glitch-decode/markdown";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronIcon, CopyIcon, FollowIcon, RefreshIcon, ThumbIcon } from "./icons.tsx";
+import { charIntervalFor, type DecodeSettings } from "./playground.ts";
 import type { DemoReply } from "./replies.ts";
-import { charIntervalFor, useSimulatedStream } from "./useSimulatedStream.ts";
+import { useSimulatedStream } from "./useSimulatedStream.ts";
+
+export type Turn = { id: number; prompt: string; reply: DemoReply };
 
 type ChatCardProps = {
+  /** Finished turns, which show at once and cost nothing per frame. */
+  history: Turn[];
   prompt: string;
   reply: DemoReply;
   runId: number;
-  style: DecodeStyleId;
-  speed: number;
-  scrambleWidth: number;
-  glow: number;
-  charset: string;
-  lines: boolean;
-  splitGlitch: boolean;
+  settings: DecodeSettings;
   onRegenerate: () => void;
   onFollowUp: (prompt: string) => void;
+  onStatus: (status: string) => void;
 };
+
+/** Keep the end of the reply in view as it grows, unless the reader has scrolled up. */
+function useFollowReply(runId: number) {
+  const replyRef = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+
+  useEffect(() => {
+    following.current = true;
+    const stop = (event: Event) => {
+      if (!(event instanceof WheelEvent) || event.deltaY < 0) following.current = false;
+    };
+    window.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("touchmove", stop, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+    };
+  }, [runId]);
+
+  const follow = useCallback(() => {
+    const node = replyRef.current;
+    if (!node || !following.current) return;
+    const overflow = node.getBoundingClientRect().bottom - (window.innerHeight - 24);
+    if (overflow > 0) window.scrollBy(0, overflow);
+  }, []);
+
+  return { replyRef, follow };
+}
 
 async function copyText(value: string): Promise<boolean> {
   try {
@@ -175,55 +200,83 @@ function AfterPanel({
   );
 }
 
-export function ChatCard({
-  prompt,
-  reply,
-  runId,
-  style,
-  speed,
-  scrambleWidth,
-  glow,
-  charset,
-  lines,
-  splitGlitch,
-  onRegenerate,
-  onFollowUp,
-}: ChatCardProps) {
+export function ChatCard({ history, prompt, reply, runId, settings, onRegenerate, onFollowUp, onStatus }: ChatCardProps) {
+  const { style, speed, scrambleWidth, glow, charset, lines, splitGlitch, intensity, profile, light, thinking } = settings;
   const speedRef = useRef(speed);
   useLayoutEffect(() => {
     speedRef.current = speed;
   });
-  const stream = useSimulatedStream(reply.text, runId, speedRef as RefObject<number>);
+  const stream = useSimulatedStream(reply.text, runId, speedRef as RefObject<number>, profile, thinking);
   const [settledRun, setSettledRun] = useState(-1);
+  const [leaving, setLeaving] = useState(false);
   const settled = settledRun === runId;
-  const plain = toPlainText(reply.text);
-  const charIntervalMs = charIntervalFor(speed);
+  const plain = toPlainText(stream.text);
+  const { replyRef, follow } = useFollowReply(runId);
+  const colorScheme = light ? "light" : "dark";
+  const reducedMotion = settings.reducedMotion || undefined;
+
+  const shared = {
+    text: stream.text,
+    variant: style,
+    streamComplete: stream.done,
+    resetKey: runId,
+    charIntervalMs: charIntervalFor(style, speed),
+    scrambleWidth,
+    glow,
+    charset,
+    intensity,
+    colorScheme,
+    reducedMotion,
+    exiting: leaving,
+    className: "reply",
+    onProgress: follow,
+    onSettled: () => setSettledRun(runId),
+    onExited: () => {
+      setLeaving(false);
+      onRegenerate();
+    },
+  } as const;
+
+  const status = stream.failed ? "Stream failed" : settled ? "Settled" : stream.text ? "Streaming text" : "Thinking";
+  useEffect(() => onStatus(status), [status, onStatus]);
 
   return (
-    <article className="card" data-run={runId} aria-label="Chat">
+    <article className="card" data-run={runId} data-light={light ? "true" : undefined} aria-label="Chat">
+      {history.map((turn) => (
+        <div key={turn.id} className="turn">
+          <div className="user-row">
+            <p className="user-bubble">{turn.prompt}</p>
+          </div>
+          {turn.reply.markdown ? (
+            <GlitchMarkdown text={turn.reply.text} animate={false} colorScheme={colorScheme} className="reply" />
+          ) : (
+            <GlitchDecodeText text={turn.reply.text} animate={false} colorScheme={colorScheme} className="reply" />
+          )}
+        </div>
+      ))}
       <div className="user-row">
         <p className="user-bubble">{prompt}</p>
       </div>
-      <GlitchDecodeText
-        text={stream.text}
-        style={style}
-        streamComplete={stream.done}
-        resetKey={runId}
-        charIntervalMs={charIntervalMs}
-        scrambleWidth={scrambleWidth}
-        glow={glow}
-        charset={charset}
-        lines={lines}
-        splitGlitch={splitGlitch}
-        className="reply"
-        onSettled={() => setSettledRun(runId)}
-      />
-      {settled ? (
+      {reply.markdown ? (
+        <div ref={replyRef}>
+          <GlitchMarkdown {...shared} />
+        </div>
+      ) : (
+        <GlitchDecodeText
+          {...shared}
+          ref={replyRef}
+          lines={lines}
+          splitGlitch={splitGlitch}
+          placeholder={thinking ? "Thinking" : undefined}
+        />
+      )}
+      {stream.failed && settled ? <p className="stream-note">The stream failed here, and the reply still settled.</p> : null}
+      {settled && !leaving ? (
         <AfterPanel
           reply={reply}
           plain={plain}
           runId={runId}
-          onRegenerate={onRegenerate}
+          onRegenerate={() => setLeaving(true)}
           onFollowUp={onFollowUp}
         />
       ) : null}
