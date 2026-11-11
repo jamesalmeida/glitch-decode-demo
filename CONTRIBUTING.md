@@ -26,7 +26,6 @@ Add one with `npx changeset` for any change that users of the package will notic
 
 Publishing is off for now. To turn it on:
 
-1. Add a `LICENSE` and a `license` field in `packages/glitch-decode/package.json`.
-2. Make the repo public, and remove `"private": true` from `packages/glitch-decode/package.json`.
-3. Publish the first version by hand, then set up npm trusted publishing for `release.yml`.
-4. Set the repo variable `RELEASE_ENABLED` to `true`.
+1. Make the repo public, and remove `"private": true` from `packages/glitch-decode/package.json`.
+2. Publish the first version by hand, then set up npm trusted publishing for `release.yml`.
+3. Set the repo variable `RELEASE_ENABLED` to `true`.
