@@ -351,3 +351,7 @@ while (!decoder.getSnapshot().settled) decoder.advance(16);
 In Jest or Vitest with jsdom, it renders with no stubs. Pass `animate={false}` to get the text on the first render. For screenshot tests, pass `seed` as well, so a run always makes the same choices.
 
 On the server, a live reply renders empty, because nothing has been revealed yet, and starts playing after hydration. Finished text with `animate={false}` and anything with a `trigger` render in full. The reduced-motion query is only known in the browser, so server output follows `animate`.
+
+## License
+
+MIT © James Almeida. You can use it in commercial and private apps, modify it, and ship it. If you redistribute the code, keep the copyright notice and the license text with it. A visible credit in your app is welcome but not required.

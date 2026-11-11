@@ -1,6 +1,7 @@
 {
   "name": "glitch-decode",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "A streaming glitch-decode text reveal for AI chat replies.",
   "keywords": [
