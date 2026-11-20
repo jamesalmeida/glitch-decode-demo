@@ -59,3 +59,7 @@ npm pack -w glitch-decode
 `examples/` has a Next.js App Router app, a Vite app, and an AI SDK app, all built against that tarball in CI.
 
 The demo is Vite + React + TypeScript + Tailwind.
+
+## License
+
+MIT. See [LICENSE](LICENSE); the package README explains the terms in plain language.
